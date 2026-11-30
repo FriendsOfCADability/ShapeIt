@@ -335,10 +335,15 @@ namespace ShapeIt
                 }
             }
             PaintToSelect.SetColor(Color.Black); // color to display the arrows an text. objects should have ColorDef==null, so they don't set the color
-            bool oldTriangulateText = PaintToSelect.TriangulateText;
-            PaintToSelect.TriangulateText = false;
             if (arrowsDisplayList == null)
             {   // no color override, we use actual colors of the objects
+                // Text is triangulated: the glyph display lists must exist before the arrow list is opened,
+                // because they cannot be created inside an open list. PaintToOpenGLModern ignores
+                // non-triangulated text while recording a display list.
+                foreach (IGeoObject go in Arrows)
+                {
+                    go.PrePaintTo3D(PaintToSelect);
+                }
                 PaintToSelect.OpenList("arrow-objects");
                 PaintToSelect.SetColor(Color.Black); // in case of no color specified
                 foreach (IGeoObject go in Arrows)
@@ -371,7 +376,6 @@ namespace ShapeIt
 
             // restore the state of PaintToSelect
             PaintToSelect.PopModOp();
-            PaintToSelect.TriangulateText = oldTriangulateText;
             PaintToSelect.SelectMode = oldSelect;
             PaintToSelect.PaintSurfaceEdges = pse;
             PaintToSelect.PopState();
