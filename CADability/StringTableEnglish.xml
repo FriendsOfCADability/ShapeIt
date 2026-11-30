@@ -852,6 +852,10 @@
 		<label>Surface</label>
 		<info>Snap on point on a surface</info>
 	</data>
+	<data name="MenuId.Snap.ShowAxis">
+		<label>Show axes</label>
+		<info>Show the axes of holes and rotationally symmetric faces</info>
+	</data>
 	<data name="DxfDwg.ReadingFile">
 		<label>Reading dxf/dwg file</label>
 	</data>

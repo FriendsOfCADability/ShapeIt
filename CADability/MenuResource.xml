@@ -290,6 +290,7 @@
         <MenuItem MenuId="MenuId.Snap.TangentPoint" IconNr="91" />
         <MenuItem MenuId="MenuId.Snap.Intersections" IconNr="39" />
         <MenuItem MenuId="MenuId.Snap.Surface" IconNr="208" Usage="3D"/>
+        <MenuItem MenuId="MenuId.Snap.ShowAxis" Usage="3D"/>
       </Popup>
     </Popup>
     <Popup MenuId="MenuId.Help" MergeType="Add" MergeOrder="51">

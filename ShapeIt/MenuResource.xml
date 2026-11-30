@@ -251,6 +251,7 @@
 				<MenuItem MenuId="MenuId.Snap.TangentPoint" IconNr="91" />
 				<MenuItem MenuId="MenuId.Snap.Intersections" IconNr="39" />
 				<MenuItem MenuId="MenuId.Snap.Surface" IconNr="208" Usage="3D"/>
+				<MenuItem MenuId="MenuId.Snap.ShowAxis" Usage="3D"/>
 			</Popup>
 		</Popup>
 	</MainMenu>
@@ -891,6 +892,7 @@
 			<MenuItem MenuId="MenuId.Snap.TangentPoint"/>
 			<MenuItem MenuId="MenuId.Snap.Intersections"/>
 			<MenuItem MenuId="MenuId.Snap.Surface"/>
+			<MenuItem MenuId="MenuId.Snap.ShowAxis"/>
 		</Popup>
 		<Popup MenuId= "Zoom">
 			<MenuItem MenuId="MenuId.Zoom.Total"/>

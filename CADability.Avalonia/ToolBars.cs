@@ -449,7 +449,8 @@ namespace CADability.Avalonia
             {
                 "MenuId.Activate.Grid", "MenuId.Activate.Ortho", "MenuId.Snap.ObjectSnapPoint",
                 "MenuId.Snap.ObjectPoint", "MenuId.Snap.DropPoint", "MenuId.Snap.ObjectCenter",
-                "MenuId.Snap.TangentPoint", "MenuId.Snap.Intersections", "MenuId.Snap.Surface"
+                "MenuId.Snap.TangentPoint", "MenuId.Snap.Intersections", "MenuId.Snap.Surface",
+                "MenuId.Snap.ShowAxis"
             },
             "Object" => new[]
             {

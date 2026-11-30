@@ -300,6 +300,7 @@ namespace CADability
             Settings settings = Settings.GlobalSettings; // to initiate load
             Settings.GlobalSettings.SetValue("Experimental.ParallelOcttree", true);
             snapMode = (SnapPointFinder.SnapModes)Settings.GlobalSettings.GetIntValue("KeepState.SnapMode", 0);
+            Shell.FeatureAxisVisible = Settings.GlobalSettings.GetBoolValue("KeepState.ShowFeatureAxis", false);
         }
         public FrameImpl(IControlCenter cc, ICanvas canvas) : this()
         {
@@ -1224,6 +1225,7 @@ namespace CADability
                 case "MenuId.Snap.TangentPoint": OnSnapTangentPoint(); return true;
                 case "MenuId.Snap.Intersections": OnSnapIntersections(); return true;
                 case "MenuId.Snap.Surface": OnSnapSurface(); return true;
+                case "MenuId.Snap.ShowAxis": OnShowFeatureAxis(); return true;
                 case "MenuId.Select":
                     if (actionStack.ActiveAction.GetID() != "SelectObjects")
                     {
@@ -1796,6 +1798,9 @@ namespace CADability
                     return true;
                 case "MenuId.Snap.Surface":
                     CommandState.Checked = (snapMode & SnapPointFinder.SnapModes.SnapToFaceSurface) != 0;
+                    return true;
+                case "MenuId.Snap.ShowAxis":
+                    CommandState.Checked = Shell.FeatureAxisVisible;
                     return true;
                 case "MenuId.Edit.SelectAll":
                     CommandState.Enabled = (actionStack.ActiveAction is SelectObjectsAction);
@@ -2663,6 +2668,23 @@ namespace CADability
         {
             snapMode ^= SnapPointFinder.SnapModes.SnapToFaceSurface;
             Settings.GlobalSettings.SetValue("KeepState.SnapMode", (int)snapMode);
+        }
+        /// <summary>
+        /// Toggles the display of the feature axes (e.g. axes of holes) of all shells and solids.
+        /// This is a pure display setting: the model is not modified and no undo step is created.
+        /// </summary>
+        public void OnShowFeatureAxis()
+        {
+            Shell.FeatureAxisVisible = !Shell.FeatureAxisVisible;
+            Settings.GlobalSettings.SetValue("KeepState.ShowFeatureAxis", Shell.FeatureAxisVisible);
+            // the axes are part of the display lists of the shells, so these must be rebuilt
+            HashSet<Model> models = new HashSet<Model>();
+            foreach (ModelView mv in modelViews.Values)
+            {
+                if (mv.Model != null && models.Add(mv.Model)) mv.Model.ClearDisplayLists();
+                mv.ForceInvalidateAll(); // marks the projected model dirty, so that the display lists are recalculated
+                mv.Invalidate();
+            }
         }
 
         #endregion

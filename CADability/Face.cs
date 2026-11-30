@@ -12023,24 +12023,82 @@ namespace CADability.GeoObject
             return res.ToArray();
         }
 
+        /// <summary>
+        /// Returns the axis of revolution of this face as a line, which covers exactly the axial extent of this face,
+        /// i.e. the range of the projection of the face onto the axis. Returns null, when the surface is not a
+        /// <see cref="ISurfaceOfRevolution"/> or the face has no extent in the axis direction. The line is a plain line
+        /// without user data, see <see cref="CreateFeatureAxis"/> for the axis which is displayed with the shell.
+        /// </summary>
         internal Line GetAxisOfRevolution()
         {
-            if (Surface is ISurfaceOfRevolution sr)
+            if (!(Surface is ISurfaceOfRevolution sr)) return null;
+            Axis axis = sr.Axis;
+            GeoVector dir = axis.Direction;
+            if (dir.IsNullVector()) return null;
+            dir.Norm();
+            double tmin = double.MaxValue, tmax = double.MinValue;
+            void addPoint(GeoPoint p)
             {
-                GeoPoint ll = Surface.PointAt(Domain.GetLowerLeft());
-                GeoPoint ur = Surface.PointAt(Domain.GetUpperRight());
-                Axis axis = sr.Axis;
-                GeoPoint sp = Geometry.DropPL(ll, axis.Location, axis.Direction);
-                GeoPoint ep = Geometry.DropPL(ur, axis.Location, axis.Direction);
-                Line ax = Line.TwoPoints(sp, ep);
-                ax.Length *= 1.1;
-                (ax as ICurve).Reverse();
-                ax.Length *= 1.1;
-                ax.UserData.Add("CADability.AxisOf", this);
-                ax.IsVisible = false;
-                return ax;
+                double t = (p - axis.Location) * dir;
+                tmin = Math.Min(tmin, t);
+                tmax = Math.Max(tmax, t);
             }
-            return null;
+            // the extent along the axis is usually defined by the bounding edges
+            foreach (Edge edge in Edges)
+            {
+                if (edge.Curve3D == null) continue;
+                for (int i = 0; i <= 8; i++) addPoint(edge.Curve3D.PointAt(i / 8.0));
+            }
+            // but a face may also have an axial extremum in its interior, e.g. a torus around the top of its tube
+            BoundingRect ext = Area.GetExtent();
+            if (!ext.IsEmpty())
+            {
+                const int n = 4;
+                for (int i = 0; i <= n; i++)
+                {
+                    for (int j = 0; j <= n; j++)
+                    {
+                        GeoPoint2D uv = new GeoPoint2D(ext.Left + i * ext.Width / n, ext.Bottom + j * ext.Height / n);
+                        if (Area.Contains(uv, true)) addPoint(Surface.PointAt(uv));
+                    }
+                }
+            }
+            if (tmax - tmin < Precision.eps) return null;
+            return Line.TwoPoints(axis.Location + tmin * dir, axis.Location + tmax * dir);
+        }
+
+        /// <summary>
+        /// Creates the axis line, which is displayed for the provided faces: all faces must have a surface of revolution
+        /// with the same axis (<see cref="Precision.SameAxis"/>). The line covers the axial extent of all faces and is
+        /// extended a little at both ends. The faces are stored as a Face[] in the user data "CADability.AxisOf".
+        /// Returns null, if none of the faces yields an axis.
+        /// </summary>
+        internal static Line CreateFeatureAxis(IEnumerable<Face> faces)
+        {
+            GeoPoint start = GeoPoint.Origin;
+            GeoVector dir = GeoVector.NullVector;
+            double tmin = double.MaxValue, tmax = double.MinValue;
+            List<Face> axisOf = new List<Face>();
+            foreach (Face face in faces)
+            {
+                Line l = face.GetAxisOfRevolution();
+                if (l == null) continue;
+                if (dir.IsNullVector())
+                {   // the first axis is the reference for the parameters of the others
+                    start = l.StartPoint;
+                    dir = l.StartDirection.Normalized;
+                }
+                double t1 = (l.StartPoint - start) * dir;
+                double t2 = (l.EndPoint - start) * dir;
+                tmin = Math.Min(tmin, Math.Min(t1, t2));
+                tmax = Math.Max(tmax, Math.Max(t1, t2));
+                axisOf.Add(face);
+            }
+            if (axisOf.Count == 0) return null;
+            double extend = 0.1 * (tmax - tmin);
+            Line ax = Line.TwoPoints(start + (tmin - extend) * dir, start + (tmax + extend) * dir);
+            ax.UserData.Add("CADability.AxisOf", axisOf.ToArray());
+            return ax;
         }
 
         internal double DistanceToEdges(GeoPoint p)

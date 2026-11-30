@@ -230,6 +230,13 @@ namespace CADability.GeoObject
             }
         }
 
+        /// <summary>
+        /// Global display switch for the <see cref="FeatureAxis"/> of all shells (e.g. axes of holes).
+        /// When false, no feature axis is painted, regardless of the visibility of the individual axis.
+        /// Set by the frame from the persisted setting "KeepState.ShowFeatureAxis" (command "MenuId.Snap.ShowAxis").
+        /// </summary>
+        public static bool FeatureAxisVisible { get; set; } = false;
+
         internal bool ShowFeatureAxis
         {
             get
@@ -1526,6 +1533,13 @@ namespace CADability.GeoObject
                         parametricProperties[i].Modify(m);
                     }
                 }
+                if (featureAxis != null)
+                {   // keep the axis objects (they may be selected or referenced), only move them with the shell
+                    for (int i = 0; i < featureAxis.Count; i++)
+                    {
+                        featureAxis[i].Modify(m);
+                    }
+                }
             }
         }
 
@@ -1765,9 +1779,12 @@ namespace CADability.GeoObject
                     edges[i].PaintTo3D(paintTo3D);
                 }
             }
-            for (int i = 0; i < FeatureAxis.Count; i++)
-            {
-                if (FeatureAxis[i].IsVisible) FeatureAxis[i].PaintTo3D(paintTo3D);
+            if (FeatureAxisVisible)
+            {   // only compute the axes when they are shown
+                for (int i = 0; i < FeatureAxis.Count; i++)
+                {
+                    if (FeatureAxis[i].IsVisible) FeatureAxis[i].PaintTo3D(paintTo3D);
+                }
             }
         }
         /// <summary>
@@ -2233,6 +2250,11 @@ namespace CADability.GeoObject
                 return res.ToArray();
             }
         }
+        /// <summary>
+        /// The axes of the rotationally symmetric faces of this shell (cylinders, cones, tori and other surfaces of revolution),
+        /// e.g. the axes of holes. Faces with the same axis, whose axial extents overlap or touch, share a single line.
+        /// Each line carries the faces it belongs to as a Face[] in the user data "CADability.AxisOf".
+        /// </summary>
         public GeoObjectList FeatureAxis
         {
             get
@@ -2240,22 +2262,56 @@ namespace CADability.GeoObject
                 if (featureAxis == null)
                 {
                     featureAxis = new GeoObjectList();
-                    HashSet<Face> usedFaces = new HashSet<Face>();
-                    foreach (Face face in Faces)
+                    foreach (List<Face> group in GroupFacesByAxis())
                     {
-                        if (usedFaces.Contains(face)) continue; // already used
-                                                                // more general implementation needed
-                        HashSet<Face> other = face.GetPeriodicalConnected();
-                        if (other.Any())
-                        {
-                            Line ax = face.GetAxisOfRevolution();
-                            if (ax != null) featureAxis.Add(ax);
-                            usedFaces.UnionWith(other);
-                        }
+                        Line ax = Face.CreateFeatureAxis(group);
+                        if (ax != null) featureAxis.Add(ax);
                     }
                 }
                 return featureAxis;
             }
+        }
+
+        /// <summary>
+        /// Groups the faces with a surface of revolution: faces in a group have the same axis and their axial extents overlap
+        /// (or touch), so that the union of the extents is a single interval on that axis.
+        /// </summary>
+        private List<List<Face>> GroupFacesByAxis()
+        {
+            List<(Axis axis, double tmin, double tmax, List<Face> faces)> groups = new List<(Axis, double, double, List<Face>)>();
+            foreach (Face face in Faces)
+            {
+                Line l = face.GetAxisOfRevolution();
+                if (l == null) continue;
+                // the axis is located at the start of the line and directed along the line, so the extent is [0, length]
+                groups.Add((new Axis(l.StartPoint, l.StartDirection.Normalized), 0.0, l.Length, new List<Face> { face }));
+            }
+            // merge groups until no more groups can be merged: a merged group may overlap with a group which it didn't overlap before
+            bool merged = true;
+            while (merged)
+            {
+                merged = false;
+                for (int i = 0; i < groups.Count && !merged; i++)
+                {
+                    for (int j = i + 1; j < groups.Count; j++)
+                    {
+                        if (!Precision.SameAxis(groups[i].axis, groups[j].axis)) continue;
+                        GeoVector dir = groups[i].axis.Direction;
+                        GeoPoint loc = groups[i].axis.Location;
+                        double t1 = (groups[j].axis.Location + groups[j].tmin * groups[j].axis.Direction - loc) * dir;
+                        double t2 = (groups[j].axis.Location + groups[j].tmax * groups[j].axis.Direction - loc) * dir;
+                        double jmin = Math.Min(t1, t2), jmax = Math.Max(t1, t2);
+                        if (jmin > groups[i].tmax + Precision.eps || jmax < groups[i].tmin - Precision.eps) continue; // disjoint extents on the same axis
+                        List<Face> faces = groups[i].faces;
+                        faces.AddRange(groups[j].faces);
+                        groups[i] = (groups[i].axis, Math.Min(groups[i].tmin, jmin), Math.Max(groups[i].tmax, jmax), faces);
+                        groups.RemoveAt(j);
+                        merged = true;
+                        break;
+                    }
+                }
+            }
+            return groups.Select(g => g.faces).ToList();
         }
         public bool HasOpenEdgesExceptPoles()
         {

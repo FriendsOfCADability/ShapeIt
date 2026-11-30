@@ -855,6 +855,10 @@
 		<label>Oberfläche</label>
 		<info>Fangen auf einen Punkt der berührten Oberfläche</info>
 	</data>
+	<data name="MenuId.Snap.ShowAxis">
+		<label>Achsen anzeigen</label>
+		<info>Achsen von Bohrungen und rotationssymmetrischen Flächen anzeigen</info>
+	</data>
 	<data name="DxfDwg.ReadingFile">
 		<label>DXF/DWG Datei wird gelesen</label>
 	</data>

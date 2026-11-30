@@ -1007,8 +1007,7 @@ namespace ShapeIt
                     }
                     else if (go.UserData.Contains("CADability.AxisOf"))
                     {
-                        Face? faceWithAxis = go.UserData.GetData("CADability.AxisOf") as Face;
-                        if (faceWithAxis != null) axis.Add(faceWithAxis);
+                        if (go.UserData.GetData("CADability.AxisOf") is Face[] facesWithAxis) axis.AddRange(facesWithAxis);
                     }
                     else
                     {
