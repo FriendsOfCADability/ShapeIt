@@ -6266,8 +6266,11 @@ namespace CADability.GeoObject
         /// </summary>
         /// <param name="loopEdges">unsorted edges, which seperate the feature from the shell</param>
         /// <param name="featureFaces">faces (of this shell), which belong to the feature</param>
-        /// <param name="connection">new faces, which close the open shell of the feature and the open shell of the remaining shell</param>
-        /// <param name="isGap">the feature is a gap (e.g. a drilling hole) and not some extra part of the shell</param>
+        /// <param name="connection">new faces, which close the open shell of the feature and the open shell of the remaining shell.
+        /// They are oriented like the feature faces (together they make a consistently oriented closed shell); reversed they close
+        /// the remaining shell (the same convention as the caps of <see cref="NamedFeature"/>).</param>
+        /// <param name="isGap">the feature is a gap (e.g. a drilling hole) and not some extra part of the shell: the feature faces
+        /// point into the volume, which is enclosed by the feature faces and the connection</param>
         /// <returns>true, if such a feature was found</returns>
         public bool FeatureFromLoops(IEnumerable<Edge> loopEdges, out IEnumerable<Face> featureFaces, out List<Face> connection, out bool isGap)
         {
@@ -6288,48 +6291,79 @@ namespace CADability.GeoObject
             foreach (Edge[] loop in loops)
             {
                 IEnumerable<Face> connect = CloseEdgeLoop(loop, featureFaces as HashSet<Face>);
-                if (connect != null)
+                if (connect == null) return false;
+                foreach (Face f1 in connect)
                 {
-                    // faces in connect may not be reverse oriented faces of featur faces
-                    foreach (Face f1 in connect)
+                    if (f1 == null) continue;
+                    OrientLikeFeature(f1, loop, featureFaces as HashSet<Face>);
+                    // faces in connect may not be reverse oriented faces of feature faces
+                    foreach (Face f2 in featureFaces)
                     {
-                        if (f1 == null) continue;
-                        foreach (Face f2 in featureFaces)
+                        if (f2 == null) continue;
+                        if (f1.Surface.SameGeometry(f1.Domain, f2.Surface, f2.Domain, Precision.eps, out _))
                         {
-                            if (f2 == null) continue;
-                            if (f1.Surface.SameGeometry(f1.Domain, f2.Surface, f2.Domain, Precision.eps, out _))
-                            {
-                                GeoPoint p1 = f1.Surface.PointAt(f1.Domain.GetCenter());
-                                GeoVector n1 = f1.Surface.GetNormal(f1.Domain.GetCenter());
-                                GeoVector n2 = f2.Surface.GetNormal(f2.PositionOf(p1));
-                                if (Precision.SameNotOppositeDirection(n1, -n2)) return false; // two faces are reverse with geometric identical surfaces
-                                                                                               // this happens, when a plane as the only start face is closed by the same plane
-                            }
+                            GeoPoint p1 = f1.Surface.PointAt(f1.Domain.GetCenter());
+                            GeoVector n1 = f1.Surface.GetNormal(f1.Domain.GetCenter());
+                            GeoVector n2 = f2.Surface.GetNormal(f2.PositionOf(p1));
+                            if (Precision.SameNotOppositeDirection(n1, -n2)) return false; // two faces are reverse with geometric identical surfaces
+                                                                                           // this happens, when a plane as the only start face is closed by the same plane
                         }
                     }
-                    connection.AddRange(connect);
-                    // in order to find the orientation (is this a hole or a detail sticking out) we need an edge of the loop and find the corresponding edge in the connected faces
-                    Edge l0 = loop[0];
-                    bool forward = false;
-                    if (featureFaces.Contains(l0.PrimaryFace)) forward = l0.Forward(l0.PrimaryFace);
-                    else if (l0.SecondaryFace != null) forward = l0.Forward(l0.SecondaryFace);
-                    // find a matching edge:
-                    var matchingEdge = connect
-                        .SelectMany(face => face.AllEdges)
-                        .FirstOrDefault(edge => edge.SecondaryFace == null && edge.Curve3D.SameGeometry(l0.Curve3D, Precision.eps));
-                    // check the direction of the matching edge
-                    // feature orientation is not correctly calculated here: when there are two loops and one is filled with existing faces, the other with
-                    // newly created faces, the result is ambiguous
-                    if (matchingEdge != null)
-                    {
-                        isGap = (l0.Curve3D.DirectionAt(0.5) * matchingEdge.Curve3D.DirectionAt(0.5) > 0)
-                            ? matchingEdge.Forward(matchingEdge.PrimaryFace) == forward
-                            : matchingEdge.Forward(matchingEdge.PrimaryFace) != forward;
-                    }
+                    connection.Add(f1);
                 }
-                else return false;
             }
-            return featureFaces.Any() && connection.Any();
+            if (!featureFaces.Any() || !connection.Any()) return false;
+            isGap = EnclosesInward(featureFaces, connection);
+            return true;
+        }
+
+        /// <summary>
+        /// Orient <paramref name="cap"/>, a face closing <paramref name="loop"/>, like the <paramref name="featureFaces"/>: in a consistently
+        /// oriented shell two faces traverse their common edge in opposite directions. So the cap must traverse a loop edge
+        /// opposite to the feature face at this edge. Then, reversed, the cap closes the rest of the shell (see <see cref="NamedFeature"/>).
+        /// </summary>
+        private static void OrientLikeFeature(Face cap, Edge[] loop, HashSet<Face> featureFaces)
+        {
+            foreach (Edge capEdge in cap.AllEdges)
+            {
+                if (capEdge.SecondaryFace != null || capEdge.Curve3D == null) continue;
+                foreach (Edge loopEdge in loop)
+                {
+                    if (loopEdge.Curve3D == null || !loopEdge.Curve3D.SameGeometry(capEdge.Curve3D, Precision.eps)) continue;
+                    Face featureFace = featureFaces.Contains(loopEdge.PrimaryFace) ? loopEdge.PrimaryFace : loopEdge.SecondaryFace;
+                    if (featureFace == null || !featureFaces.Contains(featureFace)) continue;
+                    // traversal directions of both faces, measured against the direction of the loop edge's curve at a common point
+                    GeoPoint p = capEdge.Curve3D.PointAt(0.5);
+                    bool sameCurveDirection = capEdge.Curve3D.DirectionAt(0.5) * loopEdge.Curve3D.DirectionAt(loopEdge.Curve3D.PositionOf(p)) > 0;
+                    bool featureForward = loopEdge.Forward(featureFace);
+                    bool capForward = capEdge.Forward(cap) == sameCurveDirection;
+                    if (capForward == featureForward) cap.ReverseOrientation();
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        /// True, when the <paramref name="featureFaces"/> closed by the <paramref name="caps"/> enclose their volume with inward
+        /// pointing normals, i.e. the feature faces point into the feature volume and the feature is a gap (a hole). The faces are
+        /// cloned, connected and oriented outward; a feature face which had to be reversed tells a gap. The orientation of the
+        /// caps does not matter.
+        /// </summary>
+        private static bool EnclosesInward(IEnumerable<Face> featureFaces, IEnumerable<Face> caps)
+        {
+            Dictionary<Edge, Edge> clonedEdges = new Dictionary<Edge, Edge>();
+            Dictionary<Vertex, Vertex> clonedVertices = new Dictionary<Vertex, Vertex>();
+            List<Face> faces = featureFaces.Select(f => f.Clone(clonedEdges, clonedVertices)).ToList();
+            GeoPoint2D uv = faces[0].Area.GetSomeInnerPoint();
+            GeoPoint testPoint = faces[0].Surface.PointAt(uv);
+            GeoVector normal = faces[0].Surface.GetNormal(uv);
+            faces.AddRange(caps.Select(f => f.Clone() as Face));
+            BoundingBox ext = BoundingBox.EmptyBoundingBox;
+            foreach (Face face in faces) ext.MinMax(face.GetExtent(0.0));
+            ConnectFaces(faces.ToArray(), Math.Max(Precision.eps, ext.Size * 1e-6));
+            Shell closed = FromFaces(faces.ToArray());
+            closed.AssertOutwardOrientation();
+            return normal * faces[0].Surface.GetNormal(faces[0].Surface.PositionOf(testPoint)) < 0;
         }
 
         /// <summary>
