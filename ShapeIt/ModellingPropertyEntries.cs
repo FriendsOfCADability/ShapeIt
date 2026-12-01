@@ -961,9 +961,23 @@ namespace ShapeIt
             List<Text> texts = new List<Text>(); // Text objects, to extrude
             Dictionary<Solid, List<Face>> solidToFaces = new Dictionary<Solid, List<Face>>();
 
+            // A selected axis is equivalent to the selection of all its faces: the axis is replaced by its faces,
+            // which are then categorized like any other selected face. The faces are also kept in "axis" for menus
+            // that refer to the axis itself.
+            HashSet<IGeoObject> toCategorize = new HashSet<IGeoObject>();
+            foreach (IGeoObject go in currentlySelected)
+            {
+                if (go is ICurve && !(go.Owner is Edge) && go.UserData.GetData("CADability.AxisOf") is Face[] facesWithAxis)
+                {
+                    axis.AddRange(facesWithAxis);
+                    toCategorize.UnionWith(facesWithAxis);
+                }
+                else toCategorize.Add(go);
+            }
+
             selectedObjects.Clear();
             selectedChildObjects.Clear();
-            foreach (IGeoObject go in currentlySelected)
+            foreach (IGeoObject go in toCategorize)
             {
                 {   // add top level objects to selectedObjects to be able to copy to clipboard.
                     // it would be better to use the object of the current selection, but it is not easily available
@@ -1004,10 +1018,6 @@ namespace ShapeIt
                     if (go.Owner is Edge edge)
                     {
                         if (!edge.ConnectsSameSurfaces()) edges.Add(edge);
-                    }
-                    else if (go.UserData.Contains("CADability.AxisOf"))
-                    {
-                        if (go.UserData.GetData("CADability.AxisOf") is Face[] facesWithAxis) axis.AddRange(facesWithAxis);
                     }
                     else
                     {
