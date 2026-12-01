@@ -3831,8 +3831,9 @@ namespace ShapeIt
                                     // two parallel outline lines, we could parametrize the distance
                                     Edge o1 = outline[j]; // capture the two edges
                                     Edge o2 = outline[k];
-                                    (GeoPoint p1, GeoPoint p2) = DistanceCalculator.DistanceBetweenObjects(l1, l2, pls.Normal ^ l1.StartDirection, touchingPoint, out GeoVector _, out GeoPoint dp1, out GeoPoint dp2);
-                                    if ((p1 | p2) > Precision.eps)
+                                    DistanceResult distanceResult = DistanceCalculator.Calculate(l1, l2, pls.Normal ^ l1.StartDirection, touchingPoint);
+                                    GeoPoint p1 = distanceResult.StartPoint, p2 = distanceResult.EndPoint;
+                                    if (distanceResult.IsValid && (p1 | p2) > Precision.eps)
                                     {
                                         DirectMenuEntry mh = new DirectMenuEntry("MenuId.EdgeDistance");
                                         mh.ExecuteMenu = (frame) =>

@@ -204,8 +204,9 @@ namespace ShapeIt
         }
         private void CalcDistance()
         {
-            (startPoint, endPoint) = DistanceCalculator.DistanceBetweenObjects(measureFromHere, measureToHere, Plane.Normal, pickPoint,
-                out GeoVector degreeOfFreedom, out GeoPoint dimStartPoint, out GeoPoint dimEndPoint);
+            DistanceResult distanceResult = DistanceCalculator.Calculate(measureFromHere, measureToHere, Plane.Normal, pickPoint);
+            startPoint = distanceResult.StartPoint;
+            endPoint = distanceResult.EndPoint;
             distance = startPoint | endPoint;
         }
 

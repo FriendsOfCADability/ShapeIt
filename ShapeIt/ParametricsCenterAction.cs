@@ -187,7 +187,16 @@ namespace ShapeIt
             }
             else if (centerOntoObjects.Count() > 1)
             {   // if we have multiple objects there are many cases (which have to be implemented)
-                (startPoint, endPoint) = DistanceCalculator.DistanceBetweenObjects(centerOntoObjects.First(), centerOntoObjects.ElementAt(1), GeoVector.Invalid, pointToCenter, out GeoVector degreeOfFreedom, out GeoPoint dStartPoint, out GeoPoint dEndPoint);
+                DistanceResult distanceResult = DistanceCalculator.Calculate(centerOntoObjects.First(), centerOntoObjects.ElementAt(1), GeoVector.Invalid, pointToCenter);
+                startPoint = distanceResult.StartPoint;
+                endPoint = distanceResult.EndPoint;
+                GeoVector degreeOfFreedom; // invalid: no freedom, null vector: free in the plane perpendicular to the connection, else: free along this vector
+                switch (distanceResult.Freedom)
+                {
+                    case DistanceFreedom.Plane: degreeOfFreedom = GeoVector.NullVector; break;
+                    case DistanceFreedom.Line: degreeOfFreedom = distanceResult.FreedomDirection; break;
+                    default: degreeOfFreedom = GeoVector.Invalid; break;
+                }
                 if (startPoint.IsValid && endPoint.IsValid)
                 {
                     GeoPoint toMoveTo = startPoint + ratio * (endPoint - startPoint);

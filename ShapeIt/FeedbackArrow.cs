@@ -48,8 +48,9 @@ namespace ShapeIt
         {
             Projection projection = vw.Projection;
             GeoObjectList res = new GeoObjectList();
-            (GeoPoint startPoint, GeoPoint endPoint) d = DistanceCalculator.DistanceBetweenObjects(fromHere, toHere, forceDirection, pickPoint, out GeoVector freedom, out GeoPoint dimStartPoint, out GeoPoint dimEndPoint);
-            if (d.startPoint.IsValid)
+            DistanceResult distanceResult = DistanceCalculator.Calculate(fromHere, toHere, forceDirection, pickPoint);
+            (GeoPoint startPoint, GeoPoint endPoint) d = (distanceResult.StartPoint, distanceResult.EndPoint);
+            if (distanceResult.IsValid)
             {   // find a position, where the arrow would be visible
                 GeoVector dir = d.endPoint - d.startPoint;
                 if (dir.IsNullVector()) dir = GeoVector.XAxis; // if "0" is entered for the distance
