@@ -3435,9 +3435,9 @@ namespace ShapeIt
             };
             positionFeature.ExecuteMenu = (frame) =>
             {
-                ParametricsDistanceActionOld pd = new ParametricsDistanceActionOld(feature, selectAction.Frame);
+                PositionAction pa = new PositionAction(new FeaturePart(shell, featureFaces, feature, isGap));
                 cadFrame.ControlCenter.ShowPropertyPage("Action");
-                frame.SetAction(pd);
+                frame.SetAction(pa);
                 Clear();
                 return true;
             };

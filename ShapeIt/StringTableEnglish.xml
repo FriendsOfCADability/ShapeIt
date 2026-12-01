@@ -316,6 +316,25 @@
 		<label>Ratio</label>
 		<info>The ratio between the first and second boundary. 0.5 is in the middle.</info>
 	</data>
+	<data name="Constr.Position">
+		<label>Position</label>
+		<info>Position a part by its distance to a reference</info>
+	</data>
+	<data name="Position.MovingReference">
+		<label>Reference on moved part</label>
+		<info>Face, edge, vertex or axis of the moved part from which the distance is measured</info>
+	</data>
+	<data name="Position.Reference">
+		<label>Reference on fixed part</label>
+		<info>Face, edge, vertex or axis which stays in place and to which the distance is measured</info>
+	</data>
+	<data name="Position.Distance">
+		<label>Distance</label>
+		<info>New distance between the reference on the fixed part and the reference on the moved part</info>
+	</data>
+	<data name="Position.Failed">
+		<label>The part could not be moved to the new position.</label>
+	</data>
 	<data name="Constr.Parametrics.BrepMove">
 		<label>Distance to another face</label>
 		<info>The distance to another face, edge, or vertex.</info>

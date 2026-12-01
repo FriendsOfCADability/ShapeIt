@@ -316,6 +316,25 @@
     <label>Verhältnis</label>
     <info>Das Verhältnis zwischen der 1. Begrenzung und der 2. Begrenzung. 0.5 ist in der Mitte</info>
   </data>
+  <data name="Constr.Position">
+    <label>Positionieren</label>
+    <info>Ein Teil durch den Abstand zu einem Bezug positionieren</info>
+  </data>
+  <data name="Position.MovingReference">
+    <label>Bezug am bewegten Teil</label>
+    <info>Fläche, Kante, Ecke oder Achse des bewegten Teils, von der aus gemessen wird</info>
+  </data>
+  <data name="Position.Reference">
+    <label>Bezug am festen Teil</label>
+    <info>Fläche, Kante, Ecke oder Achse, die an ihrem Platz bleibt und zu der der Abstand gemessen wird</info>
+  </data>
+  <data name="Position.Distance">
+    <label>Abstand</label>
+    <info>Neuer Abstand zwischen dem Bezug am festen und dem Bezug am bewegten Teil</info>
+  </data>
+  <data name="Position.Failed">
+    <label>Das Teil konnte nicht an die neue Position verschoben werden.</label>
+  </data>
   <data name="Constr.Parametrics.BrepMove">
     <label>Abstand zu einer anderen Fläche</label>
     <info>Der Abstand zu einer anderen Fläche, Kante oder Ecke</info>
