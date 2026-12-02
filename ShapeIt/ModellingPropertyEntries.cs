@@ -956,6 +956,7 @@ namespace ShapeIt
             List<Shell> shells = new List<Shell>(); // only Shells, which are not part of a Solid
             HashSet<Solid> solids = new HashSet<Solid>();
             List<Face> axis = new List<Face>(); // the axis of these faces, which may be cylindrical, conical or toroidal
+            List<Line> axisLines = new List<Line>(); // the selected axis lines (see Shell.FeatureAxis)
             List<Edge> edges = new List<Edge>();
             List<ICurve> curves = new List<ICurve>(); // curves, but not axis
             List<Text> texts = new List<Text>(); // Text objects, to extrude
@@ -970,6 +971,7 @@ namespace ShapeIt
                 if (go is ICurve && !(go.Owner is Edge) && go.UserData.GetData("CADability.AxisOf") is Face[] facesWithAxis)
                 {
                     axis.AddRange(facesWithAxis);
+                    if (go is Line axisLine) axisLines.Add(axisLine);
                     toCategorize.UnionWith(facesWithAxis);
                 }
                 else toCategorize.Add(go);
@@ -1051,7 +1053,7 @@ namespace ShapeIt
                         if (edgesShell.FeatureFromLoops(connectedEdges, out IEnumerable<Face> featureFaces, out List<Face> connection, out bool isGap))
                         {
                             // there is a feature
-                            IPropertyEntry fp = GetFeatureProperties(vw, featureFaces, connection, isGap);
+                            IPropertyEntry fp = GetFeatureProperties(vw, featureFaces, connection, isGap, axisLines);
                             if (fp != null && fp.SubItems.Length > 0) subEntries.Add(fp);
                         }
                     }
@@ -1071,11 +1073,31 @@ namespace ShapeIt
                         if (featureShell.FeatureOfFace(face, out string featureName, out List<Face> featureFaces, out List<Face> caps, out bool isGap)
                             && shownFeatures.Add(featureName))
                         {
-                            IPropertyEntry fp = GetFeatureProperties(vw, featureFaces, caps, isGap);
-                            if (fp != null && fp.SubItems.Length > 0) subEntries.Add(fp);
+                            IPropertyEntry fp = GetFeatureProperties(vw, featureFaces, caps, isGap, axisLines);
+                            if (fp != null && fp.SubItems.Length > 0)
+                            {
+                                subEntries.Add(fp);
+                                axisLines.RemoveAll(l => AxisBelongsTo(l, featureFaces)); // this axis already has its feature menu
+                            }
                         }
                     }
                     catch (Exception) { } // like the features found from edges: a feature that cannot be made is not offered
+                }
+                // a selected axis, which doesn't belong to a named feature: the feature made by the faces of the axis
+                foreach (Line axisLine in axisLines.ToArray())
+                {
+                    if (!(axisLine.UserData.GetData("CADability.AxisOf") is Face[] axisFaces) || axisFaces.Length == 0) continue;
+                    if (!(axisFaces[0].Owner is Shell axisShell)) continue;
+                    try
+                    {
+                        if (axisShell.FeatureFromFaces(axisFaces, out IEnumerable<Face> featureFaces, out List<Face> connection, out bool isGap)
+                            && AxisBelongsTo(axisLine, featureFaces))
+                        {
+                            IPropertyEntry fp = GetFeatureProperties(vw, featureFaces, connection, isGap, new Line[] { axisLine });
+                            if (fp != null && fp.SubItems.Length > 0) subEntries.Add(fp);
+                        }
+                    }
+                    catch (Exception) { }
                 }
                 Shell facesShell = faces.First().Owner as Shell;
                 //if (facesShell != null)
@@ -3343,13 +3365,24 @@ namespace ShapeIt
         }
 
         /// <summary>
+        /// True, if all faces of the axis line <paramref name="axis"/> (see <see cref="Shell.FeatureAxis"/>) belong to <paramref name="featureFaces"/>.
+        /// </summary>
+        private static bool AxisBelongsTo(Line axis, IEnumerable<Face> featureFaces)
+        {
+            if (!(axis.UserData.GetData("CADability.AxisOf") is Face[] axisFaces) || axisFaces.Length == 0) return false;
+            HashSet<Face> inFeature = new HashSet<Face>(featureFaces);
+            return axisFaces.All(f => inFeature.Contains(f));
+        }
+
+        /// <summary>
         /// Add the properties of a feature or detail of a solid to the list of modelling properties
         /// </summary>
         /// <param name="vw"></param>
         /// <param name="featureFaces">Faces of the shell, which belong to the feature</param>
         /// <param name="connection">Additional faces, which seperate the feature from the shell</param>
         /// <param name="isGap">Is a hole in the solid or part standing out</param>
-        private IPropertyEntry GetFeatureProperties(IView vw, IEnumerable<Face> featureFaces, List<Face> connection, bool isGap)
+        /// <param name="axisLines">selected axis lines; one which belongs to the feature is used as the reference on the moved part when positioning</param>
+        private IPropertyEntry GetFeatureProperties(IView vw, IEnumerable<Face> featureFaces, List<Face> connection, bool isGap, IEnumerable<Line> axisLines = null)
         {
             // return null; // sometimes takes too long and messes up some objects
             if (featureFaces.Count() == 1 && connection.Count == 1)
@@ -3404,21 +3437,8 @@ namespace ShapeIt
             DirectMenuEntry removeFeature = new DirectMenuEntry("MenuId.Feature.Remove");
             DirectMenuEntry splitFeature = new DirectMenuEntry("MenuId.Feature.Split");
             featureMenu.Add(new IPropertyEntry[] { copyFeature, positionFeature, nameFeature, removeFeature, splitFeature });
-            // this is very rudimentary. We have to provide a version of ParametricsDistanceAction, where you can select from and to object. Only axis is implemented
-            GeoObjectList fa = feature.FeatureAxis;
-            Line axis = null;
-            //foreach (IGeoObject geoObject in fa)
-            //{
-            //    Face axisOf = geoObject.UserData.GetData("CADability.AxisOf") as Face;
-            //    if (axisOf != null)
-            //    {
-            //        if (featureI.Contains(axisOf))
-            //        {
-            //            axis = geoObject as Line;
-            //        }
-            //    }
-            //    if (axis != null) break;
-            //}
+            // a selected axis of the feature is the preset reference on the moved part
+            Line movingAxis = axisLines?.FirstOrDefault(l => AxisBelongsTo(l, featureFaces));
             copyFeature.ExecuteMenu = (menuId) =>
             {
                 Solid sldToCopy = Solid.MakeSolid(feature.Clone() as Shell);
@@ -3435,7 +3455,7 @@ namespace ShapeIt
             };
             positionFeature.ExecuteMenu = (frame) =>
             {
-                PositionAction pa = new PositionAction(new FeaturePart(shell, featureFaces, feature, isGap));
+                PositionAction pa = new PositionAction(new FeaturePart(shell, featureFaces, feature, isGap), movingAxis);
                 cadFrame.ControlCenter.ShowPropertyPage("Action");
                 frame.SetAction(pa);
                 Clear();
@@ -3772,24 +3792,50 @@ namespace ShapeIt
                 {
                     Line axis = null;
 
-                    if (face.Surface is ICylinder cyl) axis = cyl.Axis.Clip(ext);
-                    if (face.Surface is ConicalSurface cone) axis = cone.AxisLine(face.Domain.Bottom, face.Domain.Top);
+                    // the axis of the shell (see Shell.FeatureAxis) which contains this face
+                    axis = shell.FeatureAxis.OfType<Line>().FirstOrDefault(l => l.UserData.GetData("CADability.AxisOf") is Face[] af && af.Contains(face));
+                    if (axis == null)
+                    {
+                        if (face.Surface is ICylinder cyl) axis = cyl.Axis.Clip(ext);
+                        if (face.Surface is ConicalSurface cone) axis = cone.AxisLine(face.Domain.Bottom, face.Domain.Top);
+                        axis?.UserData.Add("CADability.AxisOf", lconnected.ToArray());
+                    }
                     DirectMenuEntry mh = new DirectMenuEntry("MenuId.AxisPosition");
                     mh.ExecuteMenu = (frame) =>
-                    {
-                        ParametricsDistanceAction pd = new ParametricsDistanceAction(lconnected, axis, selectAction.Frame);
+                    {   // position the feature made by the faces of this axis, the axis is the reference on the moved part
+                        Face[] axisFaces = axis.UserData.GetData("CADability.AxisOf") as Face[];
+                        FeaturePart part = null;
+                        try
+                        {
+                            if (shell.FeatureFromFaces(axisFaces, out IEnumerable<Face> featureFaces, out List<Face> connection, out bool isGap)
+                                && AxisBelongsTo(axis, featureFaces))
+                            {
+                                part = FeaturePart.FromFaces(featureFaces, connection, isGap);
+                            }
+                        }
+                        catch (Exception) { }
+                        if (part == null)
+                        {
+                            cadFrame.UIService.ShowMessageBox(StringTable.GetString("Position.NoFeature"), StringTable.GetString("Constr.Position"), MessageBoxButtons.OK);
+                            return true;
+                        }
+                        PositionAction pa = new PositionAction(part, axis);
                         cadFrame.ControlCenter.ShowPropertyPage("Action");
-                        frame.SetAction(pd);
+                        frame.SetAction(pa);
                         return true;
                     };
                     mh.IsSelected = (selected, frame) =>
                     {
                         feedback.Clear();
-                        if (selected) feedback.FrontFaces.AddRange(lconnected.ToArray());
-                        vw.Invalidate(PaintBuffer.DrawingAspect.Select, vw.DisplayRectangle);
+                        if (selected)
+                        {
+                            feedback.FrontFaces.AddRange(lconnected.ToArray());
+                            feedback.Arrows.Add(Helper.ThickLines(axis));
+                        }
+                        feedback.Refresh();
                         return true;
                     };
-                    res.Add(mh);
+                    if (axis != null) res.Add(mh);
                 }
             }
             if (face.Surface is PlaneSurface pls)

@@ -335,6 +335,9 @@
 	<data name="Position.Failed">
 		<label>The part could not be moved to the new position.</label>
 	</data>
+	<data name="Position.NoFeature">
+		<label>No feature which could be positioned was found for this axis.</label>
+	</data>
 	<data name="Constr.Parametrics.BrepMove">
 		<label>Distance to another face</label>
 		<info>The distance to another face, edge, or vertex.</info>

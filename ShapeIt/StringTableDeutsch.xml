@@ -335,6 +335,9 @@
   <data name="Position.Failed">
     <label>Das Teil konnte nicht an die neue Position verschoben werden.</label>
   </data>
+  <data name="Position.NoFeature">
+    <label>Zu dieser Achse wurde kein Detail gefunden, das positioniert werden kann.</label>
+  </data>
   <data name="Constr.Parametrics.BrepMove">
     <label>Abstand zu einer anderen Fläche</label>
     <info>Der Abstand zu einer anderen Fläche, Kante oder Ecke</info>

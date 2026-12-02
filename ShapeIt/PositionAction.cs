@@ -84,6 +84,28 @@ namespace ShapeIt
             this.isGap = isGap;
         }
 
+        /// <summary>
+        /// Create the moving part for the feature made by <paramref name="featureFaces"/> and closed by <paramref name="connection"/>,
+        /// as provided by <see cref="Shell.FeatureFromLoops"/> or <see cref="Shell.NamedFeature"/>. The faces are not modified.
+        /// </summary>
+        /// <param name="featureFaces">faces of a shell, which belong to the feature</param>
+        /// <param name="connection">faces, which close the feature</param>
+        /// <param name="isGap">true for a hole, false for a part sticking out of the solid</param>
+        public static FeaturePart FromFaces(IEnumerable<Face> featureFaces, IEnumerable<Face> connection, bool isGap)
+        {
+            Shell shell = featureFaces.First().Owner as Shell;
+            Dictionary<Edge, Edge> clonedEdges = new Dictionary<Edge, Edge>();
+            Dictionary<Vertex, Vertex> clonedVertices = new Dictionary<Vertex, Vertex>();
+            List<Face> faces = featureFaces.Select(f => f.Clone(clonedEdges, clonedVertices)).ToList();
+            faces.AddRange(connection.Select(f => f.Clone() as Face));
+            BoundingBox ext = BoundingBox.EmptyBoundingBox;
+            foreach (Face face in faces) ext.MinMax(face.GetExtent(0.0));
+            Shell.ConnectFaces(faces.ToArray(), Math.Max(Precision.eps, ext.Size * 1e-6));
+            Shell feature = Shell.FromFaces(faces.ToArray());
+            feature.AssertOutwardOrientation();
+            return new FeaturePart(shell, featureFaces, feature, isGap);
+        }
+
         public override Shell Shell => shell;
 
         public bool IsGap => isGap;
@@ -200,17 +222,17 @@ namespace ShapeIt
         /// </summary>
         /// <param name="part">the part to move</param>
         /// <param name="movingReference">null or a face, edge, vertex or axis line of the moved part</param>
-        /// <param name="movingTouchingPoint">where <paramref name="movingReference"/> was touched, may be invalid</param>
+        /// <param name="movingTouchingPoint">where <paramref name="movingReference"/> was touched, null if unknown</param>
         /// <param name="reference">null or a face, edge, vertex or axis line, which stays in place</param>
-        /// <param name="referenceTouchingPoint">where <paramref name="reference"/> was touched, may be invalid</param>
-        public PositionAction(PositioningPart part, object movingReference = null, GeoPoint movingTouchingPoint = default,
-            object reference = null, GeoPoint referenceTouchingPoint = default)
+        /// <param name="referenceTouchingPoint">where <paramref name="reference"/> was touched, null if unknown</param>
+        public PositionAction(PositioningPart part, object movingReference = null, GeoPoint? movingTouchingPoint = null,
+            object reference = null, GeoPoint? referenceTouchingPoint = null)
         {
             this.part = part;
             this.movingReference = movingReference;
-            this.movingTouchingPoint = movingReference != null ? movingTouchingPoint : GeoPoint.Invalid;
+            this.movingTouchingPoint = movingReference != null && movingTouchingPoint.HasValue ? movingTouchingPoint.Value : GeoPoint.Invalid;
             this.reference = reference;
-            this.referenceTouchingPoint = reference != null ? referenceTouchingPoint : GeoPoint.Invalid;
+            this.referenceTouchingPoint = reference != null && referenceTouchingPoint.HasValue ? referenceTouchingPoint.Value : GeoPoint.Invalid;
             feedback = new Feedback();
         }
 

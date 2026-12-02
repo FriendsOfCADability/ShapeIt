@@ -14,33 +14,13 @@ namespace CADability.Tests
     [TestClass]
     public class FeaturePartTests
     {
-        /// <summary>
-        /// Build the closed feature shell from the feature faces and the connection faces, as done in
-        /// ModellingPropertyEntries.GetFeatureProperties.
-        /// </summary>
-        private static Shell MakeFeatureShell(IEnumerable<Face> featureFaces, List<Face> connection)
-        {
-            Dictionary<Edge, Edge> clonedEdges = new Dictionary<Edge, Edge>();
-            Dictionary<Vertex, Vertex> clonedVertices = new Dictionary<Vertex, Vertex>();
-            List<Face> ff = new List<Face>(featureFaces.Select(fc => fc.Clone(clonedEdges, clonedVertices)));
-            foreach (Face fc in connection) fc.ReverseOrientation();
-            ff.AddRange(connection.Select(fc => fc.Clone() as Face));
-            BoundingBox ext = BoundingBox.EmptyBoundingBox;
-            ext.MinMax(ff);
-            Shell.ConnectFaces(ff.ToArray(), Math.Max(Precision.eps, ext.Size * 1e-6));
-            Shell feature = Shell.FromFaces(ff.ToArray());
-            feature.AssertOutwardOrientation();
-            return feature;
-        }
-
         private static FeaturePart FeatureFromCircularEdges(Solid solid, Func<Ellipse, bool> selectEdge, out bool isGap)
         {
             Shell shell = solid.Shells[0];
             List<Edge> loopEdges = shell.Edges.Where(e => e.Curve3D is Ellipse elli && selectEdge(elli)).ToList();
             Assert.IsTrue(loopEdges.Count > 0, "no loop edges found");
             Assert.IsTrue(shell.FeatureFromLoops(loopEdges, out IEnumerable<Face> featureFaces, out List<Face> connection, out isGap), "no feature found");
-            Shell feature = MakeFeatureShell(featureFaces, connection);
-            return new FeaturePart(shell, featureFaces, feature, isGap);
+            return FeaturePart.FromFaces(featureFaces, connection, isGap);
         }
 
         /// <summary>
@@ -92,6 +72,35 @@ namespace CADability.Tests
             Assert.AreEqual(1, res.Length);
             Assert.AreEqual(volume, res[0].Volume(1e-6), 1e-3);
             Assert.AreEqual(10.0, CylinderAxisX(res[0], 1.0), 1e-6);
+        }
+
+        [TestMethod]
+        public void BlindHoleFromAxis_IsMovedByAxisDistance()
+        {   // the user selects the axis of a blind hole: the feature is made from the faces of the axis
+            Solid box = Make3D.MakeBox(GeoPoint.Origin, 20 * GeoVector.XAxis, 10 * GeoVector.YAxis, 10 * GeoVector.ZAxis);
+            Solid[] withHole = Solid.Subtract(box, Make3D.MakeCylinder(new GeoPoint(5, 5, 4), GeoVector.XAxis, 7 * GeoVector.ZAxis));
+            Assert.AreEqual(1, withHole.Length);
+            Solid solid = withHole[0];
+            Shell shell = solid.Shells[0];
+            double volume = solid.Volume(1e-6);
+
+            Line axis = shell.FeatureAxis.OfType<Line>().Single();
+            Face[] axisFaces = (Face[])axis.UserData.GetData("CADability.AxisOf");
+            Assert.IsTrue(shell.FeatureFromFaces(axisFaces, out IEnumerable<Face> featureFaces, out List<Face> connection, out bool isGap));
+            Assert.IsTrue(isGap);
+            FeaturePart part = FeaturePart.FromFaces(featureFaces, connection, isGap);
+            Assert.IsTrue(part.IsPartOf(axis), "the axis is a reference on the moved part");
+
+            // distance from the side face x=0 to the axis: 5, set it to 8
+            Face side = shell.Faces.First(f => f.Surface is PlaneSurface ps && Math.Abs(ps.Location.x) < 1e-6 && Math.Abs(ps.Normal.x) > 0.5);
+            Assert.IsTrue(part.CanBeReference(side));
+            DistanceResult dist = DistanceCalculator.Calculate(side, axis, GeoVector.Invalid, GeoPoint.Invalid);
+            Assert.AreEqual(5.0, dist.Length, 1e-6);
+            Solid[] res = part.Compute((8.0 - dist.Length) * dist.Direction);
+            Assert.IsNotNull(res, "boolean operation failed");
+            Assert.AreEqual(1, res.Length);
+            Assert.AreEqual(volume, res[0].Volume(1e-6), 1e-3);
+            Assert.AreEqual(8.0, CylinderAxisX(res[0], 1.0), 1e-6);
         }
     }
 }
