@@ -677,15 +677,25 @@ namespace CADability.GeoObject
             bsp.FromNurbs(nurbs, minPar, maxPar);
             return bsp;
         }
-        private void InvalidateSecondaryData()
+        /// <summary>
+        /// Discards everything that is derived from the poles, weights and knots. Every cached value must be reset
+        /// here, otherwise it describes the curve as it was before the change.
+        /// </summary>
+        /// <param name="keepNurbs">keep the four NURBS helpers: FromNurbs sets one of them as the new definition of
+        /// the curve and builds the poles from it (see <see cref="Changing(BSpline, bool)"/>)</param>
+        private void InvalidateSecondaryData(bool keepNurbs = false)
         {
             lock (bSplineLock)
             {
                 nurbsHelper = false;
-                nubs3d = null;
-                nurbs3d = null;
-                nubs2d = null;
-                nurbs2d = null;
+                if (!keepNurbs)
+                {
+                    nubs3d = null;
+                    nurbs3d = null;
+                    nubs2d = null;
+                    nurbs2d = null;
+                }
+                explicitPCurve3D = null;
                 plane = null;
                 interpol = null;
                 interdir = null;
@@ -717,23 +727,9 @@ namespace CADability.GeoObject
             private BSpline bSpline;
             public Changing(BSpline bSpline, bool keepNurbs)
                 : base(bSpline, "CopyGeometry", bSpline.Clone())
-            {
-                lock (bSpline)
-                {
-                    bSpline.nurbsHelper = false;
-                    bSpline.plane = null;
-                    bSpline.interpol = null;
-                    bSpline.interdir = null;
-                    bSpline.interparam = null;
-                    if (!keepNurbs)
-                    {
-                        bSpline.nubs3d = null;
-                        bSpline.nurbs3d = null;
-                        bSpline.nubs2d = null;
-                        bSpline.nurbs2d = null;
-                    }
-                    this.bSpline = bSpline;
-                }
+            {   // all derived data must go, also with keepNurbs: a trimmed curve kept its old length, extent and hull
+                bSpline.InvalidateSecondaryData(keepNurbs);
+                this.bSpline = bSpline;
             }
             public Changing(BSpline bSpline)
                 : base(bSpline, "CopyGeometry", bSpline.Clone())
@@ -1678,7 +1674,7 @@ namespace CADability.GeoObject
                 this.periodic = false; // woher nehmen?
                 this.startParam = knots[0];
                 this.endParam = knots[knots.Length - 1];
-                nurbs3d.InitDeriv1();
+                nubs2d.InitDeriv1();
             }
             else if (nurbs2d != null)
             {
@@ -4274,6 +4270,7 @@ namespace CADability.GeoObject
 
         ExplicitPCurve3D IExplicitPCurve3D.GetExplicitPCurve3D()
         {
+            if (!nurbsHelper) MakeNurbsHelper();
             ExplicitPCurve3D res = null;
             //if (explicitPCurve3D != null && explicitPCurve3D.TryGetTarget(out res))
             if (explicitPCurve3D != null && explicitPCurve3D.IsAlive)
