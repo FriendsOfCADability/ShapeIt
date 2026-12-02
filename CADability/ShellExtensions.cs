@@ -1376,6 +1376,11 @@ namespace CADability.GeoObject
                 }
                 else if (adjacency != AdjacencyType.Open && adjacency != AdjacencyType.SameSurface && adjacency != AdjacencyType.Tangent) allEdgesAreConnected = false;
             }
+            // The fillets are built independently and their end arcs meet the vertices only within a tolerance relative
+            // to the size of the shell: the spine of a fillet along an intersection curve (InterpolatedDualSurfaceCurve)
+            // is only about 1e-6 * size precise, so the center of its end arc may be a few 1e-6 off the vertex.
+            // The same tolerance is used to connect the parts at the end.
+            double connectPrecision = Math.Max(Precision.eps, shell.GetExtent(0.0).Size * 1e-6);
             // edges which continue each other tangentially share a single fillet: only then the pipe which folds
             // over itself at a tightly curved edge can be resolved, because both sheets belong to the same surface
             foreach (List<Edge> chain in FilletChains(filletEdges))
@@ -1409,7 +1414,7 @@ namespace CADability.GeoObject
                         {
                             foreach (Vertex vtx in chainVertices)
                             {
-                                if (!Precision.IsEqual(elli.Center, vtx.Position)) continue;
+                                if ((elli.Center | vtx.Position) > connectPrecision) continue;
                                 if (!vertexToArcs.TryGetValue(vtx, out List<Edge> arcs)) vertexToArcs[vtx] = arcs = new List<Edge>();
                                 if (!arcs.Contains(edg)) arcs.Add(edg);
                             }
@@ -1490,8 +1495,7 @@ namespace CADability.GeoObject
             // the parts are built independently and only meet exactly in theory: where a fillet has been split at a
             // fold, the 2d operations which cut it leave the common point a few 1e-6 apart, so the tolerance for
             // connecting them has to be relative to the size of the shell
-            BoundingBox ext = shell.GetExtent(0.0);
-            Shell.ConnectFaces(res, Math.Max(Precision.eps, ext.Size * 1e-6));
+            Shell.ConnectFaces(res, connectPrecision);
             return res;
         }
         public static Shell RoundEdgesOld(this Shell shell, IEnumerable<Edge> edges, double radius)

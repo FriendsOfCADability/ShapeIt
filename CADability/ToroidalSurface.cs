@@ -2582,7 +2582,15 @@ namespace CADability.GeoObject
         {
             double det = toUnit.Determinant;
             double f = Math.Sign(det) * Math.Pow(Math.Abs(det), 1.0 / 3.0);
-            double unitoffset = f * offset; // sowohl offset als auch f können negativ sein
+            double unitoffset = f * offset; // both offset and f may be negative
+            // The offset must follow GetNormal, which is minorRadius * (1 + minorRadius * cos(v)) * n with n pointing
+            // from the circular axis to the surface: moving a point by unitoffset along n changes the minor radius by
+            // unitoffset. Where the scalar factor is negative the normal points against n and the minor radius has to
+            // shrink instead. This is the case on the inner ("lemon") part of a spindle torus (minorRadius > 1), where
+            // 1 + minorRadius * cos(v) < 0. The offset surface is the same for the whole torus, so the part is taken
+            // from the domain; without a domain the outer part (v == 0) is assumed.
+            double v = HasDomain ? domain.GetCenter().y : 0.0;
+            if (minorRadius * (1 + minorRadius * Math.Cos(v)) < 0.0) unitoffset = -unitoffset;
             return new ToroidalSurface(toTorus, minorRadius + unitoffset);
         }
         public override ICurve2D[] GetSelfIntersections(BoundingRect bounds)

@@ -4012,7 +4012,9 @@ namespace CADability
                     {
                         System.Diagnostics.Debug.Assert(false, "an intersection point far enough from both ends to get a vertex of its own "
                             + "must also split the edge, but this one has no parameter strictly inside 0..1: "
-                            + "CreateOrFindVertex and SplitEdges disagree about the same point");
+                            + "CreateOrFindVertex and SplitEdges disagree about the same point"
+                            + $" (edge {edge.GetHashCode()} {edge.Curve3D.GetType().Name} pos={pos} dist={edge.Curve3D.DistanceTo(v.Position)}"
+                            + $" toV1={v.Position | edge.Vertex1.Position} toV2={v.Position | edge.Vertex2.Position} len={edge.Curve3D.Length} precision={precision})");
                     }
                 }
                 List<double> toRemove = new List<double>();
