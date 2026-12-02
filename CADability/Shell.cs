@@ -237,6 +237,16 @@ namespace CADability.GeoObject
         /// </summary>
         public static bool FeatureAxisVisible { get; set; } = false;
 
+        /// <summary>
+        /// True, if <paramref name="go"/> is a <see cref="FeatureAxis"/> line while the axes are switched off globally
+        /// (<see cref="FeatureAxisVisible"/>). The axes are in the octtree of the model (see <see cref="OwnedItems"/>),
+        /// so picking must ignore them like invisible objects.
+        /// </summary>
+        internal static bool IsHiddenFeatureAxis(IGeoObject go)
+        {
+            return !FeatureAxisVisible && go is Line && go.UserData.ContainsData("CADability.AxisOf");
+        }
+
         internal bool ShowFeatureAxis
         {
             get
