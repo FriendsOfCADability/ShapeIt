@@ -1117,11 +1117,22 @@ namespace ShapeIt
                 //    ;
                 //}
             }
-            // Add the menus for Faces
-            if (faces.Count > 1)
+            // Add the menus for Faces.
+            // Connected faces with the same surface (e.g. the two halves of a cylinder, typically both selected by an axis)
+            // get a single entry: GetFaceProperties handles the whole group anyway. A directly selected face is preferred
+            // as the representative of its group.
+            List<Face> faceRepresentatives = new List<Face>();
+            HashSet<Face> represented = new HashSet<Face>();
+            foreach (Face face in faces.OrderBy(f => currentlySelected.Contains(f) ? 0 : 1))
+            {
+                if (represented.Contains(face)) continue;
+                faceRepresentatives.Add(face);
+                represented.UnionWith(Shell.ConnectedSameGeometryFaces(new Face[] { face }));
+            }
+            if (faceRepresentatives.Count > 1)
             {
                 SelectEntry multipleFaces = new SelectEntry("MultipleFaces.Properties", true);
-                multipleFaces.Label = StringTable.GetFormattedString("MultipleFaces.Properties", faces.Count);
+                multipleFaces.Label = StringTable.GetFormattedString("MultipleFaces.Properties", faceRepresentatives.Count);
                 multipleFaces.IsSelected = (selected, frame) =>
                 {
                     feedback.Clear();
@@ -1133,16 +1144,16 @@ namespace ShapeIt
                     return true;
                 };
                 multipleFaces.Add(GetFacesProperties(faces, vw));
-                if (faces.Count < 5)
+                if (faceRepresentatives.Count < 5)
                 {   // it takes too long when many faces are selected
-                    foreach (Face face in faces)
+                    foreach (Face face in faceRepresentatives)
                     {
                         multipleFaces.Add(GetFaceProperties(vw, face, clickBeam));
                     }
                 }
                 subEntries.Add(multipleFaces);
             }
-            else if (faces.Any()) subEntries.Add(GetFaceProperties(vw, faces.First(), clickBeam));
+            else if (faceRepresentatives.Any()) subEntries.Add(GetFaceProperties(vw, faceRepresentatives[0], clickBeam));
             // add the menus for Edges
             if (edges.Count > 1)
             {
