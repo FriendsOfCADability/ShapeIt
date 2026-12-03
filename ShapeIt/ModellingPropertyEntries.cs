@@ -412,7 +412,7 @@ namespace ShapeIt
         {
             int pickRadius = cadFrame.GetIntSetting("Select.PickRadius", 5);
             PickArea pickArea = vw.Projection.GetPickSpace(new Rectangle(e.Location.X - pickRadius, e.Location.Y - pickRadius, pickRadius * 2, pickRadius * 2));
-            foreach (IHotSpot hotspot in activeHotspots)
+            foreach (IHotSpot hotspot in feedback.hotSpots) // only the displayed hotspots
             {
                 GeoPoint hp = hotspot.GetHotspotPosition();
                 if (BoundingBox.UnitBoundingCube.Contains(pickArea.ToUnitBox * hp))
@@ -694,11 +694,11 @@ namespace ShapeIt
                     current = FindParent(this, current);
                 }
             }
-            // IGeoObjectShowProperty is the parent class of all geo objects property entries
-            if (!canShowHotspots && feedback.hotSpots.Count > 0)
+            // activeHotspots reflects the opened entries (HotspotChanged), so it is kept: when the selection returns
+            // into the object, its hotspots are shown again
+            if (canShowHotspots != feedback.hotSpots.Count > 0)
             {
-                activeHotspots.Clear();
-                feedback.hotSpots.Clear();
+                feedback.hotSpots = canShowHotspots ? activeHotspots.ToList() : new List<IHotSpot>();
                 feedback.Refresh();
             }
         }
@@ -760,7 +760,7 @@ namespace ShapeIt
         {
             int pickRadius = cadFrame.GetIntSetting("Select.PickRadius", 5);
             PickArea pickArea = vw.Projection.GetPickSpace(new Rectangle(location.X - pickRadius, location.Y - pickRadius, pickRadius * 2, pickRadius * 2));
-            foreach (IHotSpot hotspot in activeHotspots)
+            foreach (IHotSpot hotspot in feedback.hotSpots) // only the displayed hotspots
             {
                 GeoPoint hp = hotspot.GetHotspotPosition();
                 if (BoundingBox.UnitBoundingCube.Contains(pickArea.ToUnitBox * hp))

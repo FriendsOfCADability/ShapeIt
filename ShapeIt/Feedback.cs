@@ -134,7 +134,9 @@ namespace ShapeIt
             CreatedObjects.Clear();
             SelectedObjects.Clear();
             Arrows.Clear();
-            hotSpots.Clear(); // was commented out, why?
+            // hotSpots are not cleared here: they reflect the opened property entries (e.g. the control points of a BSpline)
+            // and are managed by ModellingPropertyEntries. Entries call Clear() when they are (de)selected, which happens
+            // right after a click on the tree button opened the control points, and would hide them again.
             // selectedHotSpot = null;
             // reset the display lists, so they will be recreated when the next OnRepaintSelect is called
             frontFacesDisplayList = null;
