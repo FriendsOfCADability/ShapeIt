@@ -67,6 +67,11 @@ namespace ShapeIt
             base.UnSelected(nowSelected);
         }
         public Func<Keys, bool> TestShortcut { get; set; } = (key) => false;
+        /// <summary>
+        /// The objects which general modifications (move, rotate, reflect, delete, copy, dragging) apply to, while this entry
+        /// or one of its sub entries has the focus. Null, if this entry doesn't declare any targets: then the parent entries decide.
+        /// </summary>
+        public SelectionTargets? Targets { get; set; }
         private IPropertyEntry FindParent(IPropertyEntry fromHere, IPropertyEntry findThis)
         {
             if (fromHere.Flags.HasFlag(PropertyEntryType.HasSubEntries))

@@ -46,7 +46,6 @@ namespace ShapeIt
         private bool isDragging = false; // the user is dragging a selection rectangle
         private bool isMoving = false; // the user is moving the selected objects
         private bool isHotspotMoving = false; // the user is movind a hotspot
-        private HashSet<IGeoObject> selectedObjects = new HashSet<IGeoObject>(); // the currently selected root objects 
         private GeoObjectList movingObjects = new GeoObjectList(); // a copy of the selected objects, used for moving
         private GeoPoint moveObjectsDownPoint;
         private bool downOnSelectedObjects;
@@ -89,8 +88,8 @@ namespace ShapeIt
 
         private Dictionary<IGeoObject, IGeoObject> selectedSameSurfaceBudies = new Dictionary<IGeoObject, IGeoObject>();
 
-        private GeoObjectList selectedChildObjects = new GeoObjectList(); // when a face or feature is selected, it is listed here to maybe move it later
-        private bool movingChildObject; // the current move operation is on a feature or a face, which is not in the model
+        private GeoObjectList movingOriginals = new GeoObjectList(); // the objects, which are modified, when the current drag operation ends (empty when copies are dragged)
+        private bool movingChildObject; // the current move operation is on a feature or a face, which is not in the model: copies will be added
         private HashSet<IHotSpot> activeHotspots = new HashSet<IHotSpot>();
         private IHotSpot selectedHotspot;
         private IHotSpot hotspotUnderCursor;
@@ -345,12 +344,9 @@ namespace ShapeIt
 
         private void ProcessContextMenu(ICommandHandler target, string MenuId, ref bool Processed)
         {
-            if (MenuId == "MenuId.Object.Delete")
-            {
-                if (propertyPage.GetCurrentSelection() is IHandleKey handleKey)
-                {    // so we don't have to implement it twice
-                    if (handleKey.HandleKeyCommand(new KeyEventArgs(Keys.Delete))) Processed = true;
-                }
+            if (MenuId == "MenuId.Object.Delete" && modelligIsActive)
+            {   // e.g. the delete key in the view, routed by the SelectObjectsAction: the same as the "Delete" command
+                if (DeleteSelection()) Processed = true;
             }
         }
 
@@ -440,16 +436,8 @@ namespace ShapeIt
                     return CursorPosition.OverHotSpot;
                 }
             }
-            foreach (IGeoObject go in selectedObjects)
-            {   // only free model objects can be dragged, not the curve of an edge
-                if (IsFreeModelObject(go) && go.HitTest(pickArea, false))
-                {
-                    selectedObjectUnderCursor = go;
-                    return CursorPosition.OverSelectedObject;
-                }
-            }
-            foreach (IGeoObject go in selectedChildObjects)
-            {
+            foreach (IGeoObject go in DragTargets(out _))
+            {   // only what may be dragged, never the curve of an edge
                 if (go.HitTest(pickArea, false))
                 {
                     selectedObjectUnderCursor = go;
@@ -521,19 +509,14 @@ namespace ShapeIt
                                 isMoving = true;
                                 vw.SetCursor("Move");
                                 movingObjects.Clear();
-                                // prefer the selectedChildObject, which is maybe a feature or a face
-                                foreach (IGeoObject go in selectedChildObjects)
+                                // the objects of the focused entry: either free model objects, which are moved,
+                                // or a face or a feature, of which copies are moved
+                                GeoObjectList toDrag = DragTargets(out bool dragCopies);
+                                movingChildObject = dragCopies;
+                                movingOriginals = dragCopies ? new GeoObjectList() : toDrag;
+                                foreach (IGeoObject go in toDrag)
                                 {
                                     movingObjects.Add(go.Clone());
-                                    movingChildObject = true;
-                                }
-                                if (movingObjects.Count == 0)
-                                {
-                                    movingChildObject = false;
-                                    foreach (IGeoObject go in selectedObjects)
-                                    {   // never move parts of other objects (e.g. the curve of an edge)
-                                        if (IsFreeModelObject(go)) movingObjects.Add(go.Clone());
-                                    }
                                 }
                             }
                         }
@@ -616,10 +599,13 @@ namespace ShapeIt
                     }
                     else
                     {
-                        GeoObjectList l = new GeoObjectList(selectedObjects.Where(IsFreeModelObject)); // never modify parts of other objects
-                        foreach (IGeoObject go in l)
+                        GeoObjectList l = new GeoObjectList(movingOriginals.Where(SelectionTargets.IsFreeModelObject)); // never modify parts of other objects
+                        using (cadFrame.Project.Undo.UndoFrame)
                         {
-                            go.Modify(accumulatedMovement);
+                            foreach (IGeoObject go in l)
+                            {
+                                go.Modify(accumulatedMovement);
+                            }
                         }
                         Clear();
                         ComposeModellingEntries(l, vw, null);
@@ -796,16 +782,8 @@ namespace ShapeIt
                     return "Pen";
                 }
             }
-            foreach (IGeoObject go in selectedObjects)
-            {   // only free model objects can be dragged, not the curve of an edge
-                if (IsFreeModelObject(go) && go.HitTest(pickArea, false))
-                {
-                    selectedObjectUnderCursor = go;
-                    return "Move";
-                }
-            }
-            foreach (IGeoObject go in selectedChildObjects)
-            {
+            foreach (IGeoObject go in DragTargets(out _))
+            {   // only what may be dragged, never the curve of an edge
                 if (go.HitTest(pickArea, false))
                 {
                     selectedObjectUnderCursor = go;
@@ -977,23 +955,8 @@ namespace ShapeIt
                 else toCategorize.Add(go);
             }
 
-            selectedObjects.Clear();
-            selectedChildObjects.Clear();
             foreach (IGeoObject go in toCategorize)
             {
-                {   // add top level objects to selectedObjects to be able to copy to clipboard.
-                    // it would be better to use the object of the current selection, but it is not easily available
-                    IGeoObjectOwner owner = go.Owner;
-                    IGeoObject current = go;
-                    while (owner != null && !(owner is Model))
-                    {
-                        if (owner is Edge edge) owner = edge.Owner.Owner;
-                        else if (owner is IGeoObject goo) owner = goo.Owner;
-                        else owner = null;
-                        if (owner is IGeoObject g) current = g;
-                    }
-                    if (owner is Model) selectedObjects.Add(current);
-                }
                 if (go is Solid sld)
                 {
                     solids.Add(sld);
@@ -1132,6 +1095,7 @@ namespace ShapeIt
             if (faceRepresentatives.Count > 1)
             {
                 SelectEntry multipleFaces = new SelectEntry("MultipleFaces.Properties", true);
+                multipleFaces.Targets = SelectionTargets.For(faces, dragCopies: true); // faces of a shell are dragged as copies
                 multipleFaces.Label = StringTable.GetFormattedString("MultipleFaces.Properties", faceRepresentatives.Count);
                 multipleFaces.IsSelected = (selected, frame) =>
                 {
@@ -1158,6 +1122,7 @@ namespace ShapeIt
             if (edges.Count > 1)
             {
                 SelectEntry multipleEdges = new SelectEntry("MultipleEdges.Properties", true);
+                multipleEdges.Targets = SelectionTargets.For(edges.Select(e => e.Curve3D as IGeoObject)); // edges can only be copied, never modified
                 multipleEdges.Label = StringTable.GetFormattedString("MultipleEdges.Properties", edges.Count);
                 GeoObjectList select = Helper.ThickCurvesFromEdges(edges);
                 multipleEdges.IsSelected = (selected, frame) =>
@@ -1183,6 +1148,7 @@ namespace ShapeIt
             if (solids.Count > 1)
             {
                 SelectEntry multipleSolids = new SelectEntry("MultipleSolids.Properties", true);
+                multipleSolids.Targets = SelectionTargets.For(solids);
                 multipleSolids.Label = StringTable.GetFormattedString("MultipleSolids.Properties", solids.Count);
                 multipleSolids.IsSelected = (selected, frame) =>
                 {
@@ -1212,6 +1178,7 @@ namespace ShapeIt
                     break;
                 default: // which is >1, but only in C# Version 9
                     SelectEntry multipleCurves = new SelectEntry("MultipleCurves.Properties", true);
+                    multipleCurves.Targets = SelectionTargets.For(curves.Cast<IGeoObject>());
                     multipleCurves.Label = StringTable.GetFormattedString("MultipleCurves.Properties", curves.Count);
                     GeoObjectList select = Helper.ThickCurvesFromCurves(curves);
                     GeoObjectList capturedCurves = new GeoObjectList(curves);
@@ -1963,8 +1930,6 @@ namespace ShapeIt
                 pp.Remove(this); // to reflect this newly composed entry
                 pp.Add(this, true);
             }
-            selectedObjects.Clear();
-            selectedChildObjects.Clear();
             // the selection is gone: without this, a later Ctrl+click would add to the stale objects, and the MCP server
             // would still report them (they may have been removed from the model, see OnObjectRemoved)
             currentlySelected.Clear();
@@ -1982,6 +1947,7 @@ namespace ShapeIt
         private IPropertyEntry GetCurveProperties(IView vw, ICurve curve, bool suppresRuledSolid)
         {
             SelectEntry curveMenus = new SelectEntry("MenuId.CurveMenus", true);
+            curveMenus.Targets = SelectionTargets.For(new IGeoObject[] { curve as IGeoObject });
             curveMenus.LabelText = (curve as IGeoObject).Description;
             curveMenus.IsSelected = (selected, frame) =>
             {
@@ -2166,6 +2132,7 @@ namespace ShapeIt
         private void AddTextProperties(IView vw, Text text)
         {
             SelectEntry textMenus = new SelectEntry("MenuId.TextMenus", true);
+            textMenus.Targets = SelectionTargets.For(new IGeoObject[] { text });
             textMenus.LabelText = (text as IGeoObject).Description;
             textMenus.IsSelected = (selected, frame) =>
             {
@@ -2400,14 +2367,13 @@ namespace ShapeIt
         private IPropertyEntry GetSolidProperties(IView vw, Solid sld, List<Face> fromFaces)
         {
             SelectEntry solidMenus = new SelectEntry("MenuId.Solid", true); // the container for all menus or properties of the solid
+            solidMenus.Targets = SelectionTargets.For(new IGeoObject[] { sld });
             solidMenus.IsSelected = (selected, frame) =>
             {
                 feedback.Clear();
                 if (selected)
                 {
                     feedback.ShadowFaces.Add(sld);
-                    selectedObjects.Clear(); // selectedObjects will be used for cursor display and vor standard transformations
-                    selectedObjects.Add(sld);
                 }
                 vw.Invalidate(PaintBuffer.DrawingAspect.Select, vw.DisplayRectangle);
                 return true;
@@ -2839,6 +2805,7 @@ namespace ShapeIt
 
             SelectEntry edgeMenus = new SelectEntry("MenuId.Edge", true); // the container for all edge related menus or properties
             HashSet<Edge> edges = Shell.ConnectedSameGeometryEdges(new Edge[] { edg });
+            edgeMenus.Targets = SelectionTargets.For(edges.Select(e => e.Curve3D as IGeoObject)); // edges can only be copied, never modified
             GeoObjectList selection = Helper.ThickCurvesFromEdges(edges);
             edgeMenus.IsSelected = (selected, frame) =>
             {   // show the provided edge and the "same geometry connected" edges as feedback
@@ -2846,8 +2813,6 @@ namespace ShapeIt
                 if (selected)
                 {
                     feedback.ShadowFaces.AddRange(selection);
-                    selectedObjects.Clear(); // selectedObjects will be used for cursor display and vor standard transformations
-                    selectedObjects.UnionWith(edges.Select(e => e.Curve3D as IGeoObject));
                 }
                 feedback.Refresh();
                 return true;
@@ -3019,6 +2984,8 @@ namespace ShapeIt
 
             // faceEntry: a simple group entry, which contains all face modelling menus
             SelectEntry faceEntries = new SelectEntry("MenuId.Face", true); // only handles selection
+            // a free face may be modified, a face of a shell is only copied (also when dragged); the delete key is handled below
+            faceEntries.Targets = SelectionTargets.For(faces, dragCopies: true, entryDeletes: true);
             IPropertyEntry faceProperties = fc.GetShowProperties(cadFrame);
             faceProperties.Label = StringTable.GetString("Object.Properties", StringTable.Category.label);
             faceEntries.Add(faceProperties);
@@ -3028,10 +2995,7 @@ namespace ShapeIt
                 if (selected)
                 {
                     feedback.ShadowFaces.AddRange(faces.ToArray());
-                    selectedChildObjects.Clear();
-                    selectedChildObjects.AddRange(faces);
                 }
-                else selectedChildObjects.Clear();
                 feedback.Refresh();
                 return true;
             };
@@ -3433,16 +3397,15 @@ namespace ShapeIt
             Solid featureSolid = Solid.MakeSolid(feature.Clone() as Shell);
             Shell shell = featureFaces.First().Owner as Shell; // this is the original shell of the solid
             SelectEntry featureMenu = new SelectEntry("MenuId.Feature", true);
+            // a feature is never modified as a whole, but it can be copied or dragged as a solid
+            featureMenu.Targets = new SelectionTargets(new IGeoObject[0], new IGeoObject[] { Solid.MakeSolid(feature.Clone() as Shell) }, dragCopies: true);
             featureMenu.IsSelected = (selected, frame) =>
             {
                 feedback.Clear();
                 if (selected)
                 {
                     feedback.FrontFaces.Add(feature);
-                    selectedChildObjects.Clear();
-                    selectedChildObjects.Add(Solid.MakeSolid(feature)); // we want a solid to be moved around, when the user starts moving this feature
                 }
-                else selectedChildObjects.Clear();
                 feedback.Refresh();
                 return true;
             };
@@ -4096,11 +4059,13 @@ namespace ShapeIt
             {
                 case "MenuId.Edit.Copy":
                     {
-                        GeoObjectList toCopy;
-                        if (selectedChildObjects != null && selectedChildObjects.Count > 0) toCopy = new GeoObjectList(selectedChildObjects);
-                        else toCopy = new GeoObjectList(selectedObjects);
-                        cadFrame.UIService.SetClipboardData(toCopy, true);
+                        GeoObjectList toCopy = ResolveTargets().Copy;
+                        if (toCopy.Count > 0) cadFrame.UIService.SetClipboardData(toCopy, true);
                     }
+                    return true;
+                case "MenuId.Object.Delete":
+                    if (!modelligIsActive) return false;
+                    DeleteSelection();
                     return true;
                 case "MenuId.Edit.Paste":
                     Clear();
@@ -4520,8 +4485,10 @@ namespace ShapeIt
                     CommandState.Enabled = Frame.UIService.HasClipboardData(typeof(GeoObjectList));
                     return true;
                 case "MenuId.Edit.Copy": // copying to the clipboard doesn't modify the selected objects
-                case "MenuId.Object.Delete": // handled by the focused property entry (see ProcessContextMenu)
-                    CommandState.Enabled = modelligIsActive && selectedObjects.Any();
+                    CommandState.Enabled = modelligIsActive && ResolveTargets().Copy.Count > 0;
+                    return true;
+                case "MenuId.Object.Delete":
+                    CommandState.Enabled = modelligIsActive && ResolveTargets().CanDelete;
                     return true;
                 case "MenuId.Object.Reflect":
                 case "MenuId.Object.Scale":
@@ -4533,7 +4500,7 @@ namespace ShapeIt
                 case "MenuId.Align.Vcenter":
                 case "MenuId.Align.Center":
                     // only free model objects may be modified, never the curve of an edge or a face of a shell
-                    CommandState.Enabled = modelligIsActive && AllFreeModelObjects(selectedObjects);
+                    CommandState.Enabled = modelligIsActive && ResolveTargets().Modify.Count > 0;
                     return true;
                 case "MenuId.Align.Left":
                 case "MenuId.Align.Right":
@@ -4541,16 +4508,16 @@ namespace ShapeIt
                 case "MenuId.Align.Bottom":
                 case "MenuId.Same.Width":
                 case "MenuId.Same.Height":
-                    CommandState.Enabled = modelligIsActive && (selectedObjects.Count > 1) && AllFreeModelObjects(selectedObjects);
+                    CommandState.Enabled = modelligIsActive && ResolveTargets().Modify.Count > 1;
                     return true;
                 case "MenuId.Object.MakePath":
                 case "MenuId.Save.Symbol":
                 case "MenuId.SelectedObjects.ComposeAll":
-                    CommandState.Enabled = modelligIsActive && (selectedObjects.Count > 1);
+                    CommandState.Enabled = modelligIsActive && ResolveTargets().Modify.Count > 1;
                     return true;
                 case "MenuId.Space.Down":
                 case "MenuId.Space.Across":
-                    CommandState.Enabled = modelligIsActive && (selectedObjects.Count > 2) && AllFreeModelObjects(selectedObjects);
+                    CommandState.Enabled = modelligIsActive && ResolveTargets().Modify.Count > 2;
                     return true;
                 default: return false;
             }
@@ -4565,32 +4532,80 @@ namespace ShapeIt
         {
             get
             {
-                return new GeoObjectList(selectedObjects);
+                return new GeoObjectList(ResolveTargets().Modify);
             }
         }
 
         /// <summary>
-        /// True, when <paramref name="go"/> may be moved, rotated, scaled, reflected or deleted as a whole:
-        /// only objects that reside directly in a model. The curve of an edge (owner is the edge), a face of a shell
-        /// or any other part of a composed object must never be modified this way, because it would break its owner.
+        /// The objects which general modifications apply to: declared by the focused entry of this property page
+        /// or by the next of its parent entries, which declares targets (see <see cref="SelectEntry.Targets"/>).
+        /// When no entry declares targets, all selected objects are the targets, if they all reside directly in the model.
+        /// This is the only place, where toolbar, main menu, keyboard, clipboard and mouse dragging get their objects from.
         /// </summary>
-        private static bool IsFreeModelObject(IGeoObject go) => go != null && go.Owner is Model;
-
-        /// <summary>
-        /// The selected objects as targets of a general modification (move, rotate, reflect, align, ...).
-        /// Returns false, when nothing is selected or when any of the selected objects is not a free model object:
-        /// the whole command is refused rather than silently applied to a part of the selection.
-        /// </summary>
-        private bool TryGetModifiableSelection(out GeoObjectList targets)
+        private SelectionTargets ResolveTargets()
         {
-            targets = new GeoObjectList(selectedObjects);
-            return targets.Count > 0 && selectedObjects.All(IsFreeModelObject);
+            if (currentlySelected.Count == 0) return SelectionTargets.None;
+            IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
+            while (pe != null && pe != this)
+            {
+                if (pe is SelectEntry se && se.Targets != null) return se.Targets;
+                pe = FindParent(this, pe);
+            }
+            return SelectionTargets.For(currentlySelected);
         }
 
         /// <summary>
-        /// True, when <paramref name="objects"/> is not empty and all of them may be modified as a whole (see <see cref="IsFreeModelObject"/>).
+        /// The objects which can be dragged with the mouse: the free model objects of the focused entry, which are moved,
+        /// or the objects which are copied, when the entry allows it (a face or a feature). Empty for an edge.
         /// </summary>
-        private static bool AllFreeModelObjects(IEnumerable<IGeoObject> objects) => objects.Any() && objects.All(IsFreeModelObject);
+        private GeoObjectList DragTargets(out bool dragCopies)
+        {
+            SelectionTargets targets = ResolveTargets();
+            dragCopies = targets.Modify.Count == 0 && targets.DragCopies;
+            if (targets.Modify.Count > 0) return targets.Modify;
+            if (dragCopies) return targets.Copy;
+            return new GeoObjectList();
+        }
+
+        /// <summary>
+        /// The free model objects of the focused entry as targets of a general modification (move, rotate, reflect, align, ...).
+        /// Returns false, when there are none: e.g. an edge or a face of a solid has the focus.
+        /// </summary>
+        private bool TryGetModifiableSelection(out GeoObjectList targets)
+        {
+            targets = ResolveTargets().Modify;
+            return targets.Count > 0;
+        }
+
+        /// <summary>
+        /// Executes the "Delete" command: the focused entry or its parents up to the entry, which declares the targets,
+        /// may handle the delete key themselves (e.g. a face of a solid asks, whether the solid should be destroyed).
+        /// Otherwise the free model objects of the targets are removed from the model.
+        /// </summary>
+        /// <returns>true, if something was deleted or the deletion was handled by an entry</returns>
+        private bool DeleteSelection()
+        {
+            IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
+            while (pe != null && pe != this)
+            {
+                if (pe is IHandleKey handleKey && handleKey.HandleKeyCommand(new KeyEventArgs(Keys.Delete))) return true;
+                if (pe is SelectEntry se && se.Targets != null) break; // this entry declares the targets, its parents describe other objects
+                pe = FindParent(this, pe);
+            }
+            GeoObjectList toDelete = ResolveTargets().Modify;
+            if (toDelete.Count == 0) return false;
+            using (cadFrame.Project.Undo.UndoFrame)
+            {
+                foreach (IGeoObject go in toDelete)
+                {
+                    if (go.Owner is Model model) model.Remove(go);
+                }
+            }
+            Clear();
+            return true;
+        }
+
+        private static bool AllFreeModelObjects(IEnumerable<IGeoObject> objects) => objects.Any() && objects.All(SelectionTargets.IsFreeModelObject);
 
     }
 }
