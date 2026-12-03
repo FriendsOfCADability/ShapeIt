@@ -441,8 +441,8 @@ namespace ShapeIt
                 }
             }
             foreach (IGeoObject go in selectedObjects)
-            {
-                if (go.HitTest(pickArea, false))
+            {   // only free model objects can be dragged, not the curve of an edge
+                if (IsFreeModelObject(go) && go.HitTest(pickArea, false))
                 {
                     selectedObjectUnderCursor = go;
                     return CursorPosition.OverSelectedObject;
@@ -531,8 +531,8 @@ namespace ShapeIt
                                 {
                                     movingChildObject = false;
                                     foreach (IGeoObject go in selectedObjects)
-                                    {
-                                        movingObjects.Add(go.Clone());
+                                    {   // never move parts of other objects (e.g. the curve of an edge)
+                                        if (IsFreeModelObject(go)) movingObjects.Add(go.Clone());
                                     }
                                 }
                             }
@@ -616,11 +616,11 @@ namespace ShapeIt
                     }
                     else
                     {
-                        foreach (IGeoObject go in selectedObjects)
+                        GeoObjectList l = new GeoObjectList(selectedObjects.Where(IsFreeModelObject)); // never modify parts of other objects
+                        foreach (IGeoObject go in l)
                         {
                             go.Modify(accumulatedMovement);
                         }
-                        GeoObjectList l = new GeoObjectList(selectedObjects);
                         Clear();
                         ComposeModellingEntries(l, vw, null);
                     }
@@ -797,8 +797,8 @@ namespace ShapeIt
                 }
             }
             foreach (IGeoObject go in selectedObjects)
-            {
-                if (go.HitTest(pickArea, false))
+            {   // only free model objects can be dragged, not the curve of an edge
+                if (IsFreeModelObject(go) && go.HitTest(pickArea, false))
                 {
                     selectedObjectUnderCursor = go;
                     return "Move";
@@ -2289,7 +2289,7 @@ namespace ShapeIt
             };
             modifyMenu.TestShortcut = (key) =>
             {   // directly delete the selected object
-                if (key == Keys.Delete)
+                if (key == Keys.Delete && AllFreeModelObjects(capturedList))
                 {
                     using (cadFrame.Project.Undo.UndoFrame)
                     {
@@ -2307,6 +2307,7 @@ namespace ShapeIt
             MenuWithHandler move = new MenuWithHandler("MenuId.Object.Move");
             move.OnCommand = (e) =>
             {
+                if (!AllFreeModelObjects(capturedList)) return true; // never modify parts of other objects
                 Clear();
                 cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new MoveObjects(capturedList));
@@ -2315,6 +2316,7 @@ namespace ShapeIt
             MenuWithHandler rotate = new MenuWithHandler("MenuId.Object.Rotate");
             rotate.OnCommand = (e) =>
             {
+                if (!AllFreeModelObjects(capturedList)) return true; // never modify parts of other objects
                 Clear();
                 cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new RotateObjectsAction(capturedList));
@@ -2323,6 +2325,7 @@ namespace ShapeIt
             MenuWithHandler scale = new MenuWithHandler("MenuId.Object.Scale");
             scale.OnCommand = (e) =>
             {
+                if (!AllFreeModelObjects(capturedList)) return true; // never modify parts of other objects
                 Clear();
                 cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new ScaleObjects(capturedList));
@@ -2331,6 +2334,7 @@ namespace ShapeIt
             MenuWithHandler reflect = new MenuWithHandler("MenuId.Object.Reflect");
             reflect.OnCommand = (e) =>
             {
+                if (!AllFreeModelObjects(capturedList)) return true; // never modify parts of other objects
                 Clear();
                 cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new ReflectObjectsAction(capturedList));
@@ -2345,6 +2349,7 @@ namespace ShapeIt
             MenuWithHandler delete = new MenuWithHandler("MenuId.Object.Delete");
             delete.OnCommand = (e) =>
             {
+                if (!AllFreeModelObjects(capturedList)) return true; // never remove parts of other objects
                 cadFrame.ActiveView.Model.Remove(capturedList);
                 Clear();
                 return true;
@@ -4147,67 +4152,107 @@ namespace ShapeIt
                     }
                     return true;
                 case "MenuId.Object.Move":
-                    cadFrame.ControlCenter.ShowPropertyPage("Action"); // to show the actions input fields, before setting the action, because else the focus gets lost
-                    Frame.SetAction(new MoveObjects(new GeoObjectList(selectedObjects)));
-                    Clear();
+                    {
+                        if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
+                        cadFrame.ControlCenter.ShowPropertyPage("Action"); // to show the actions input fields, before setting the action, because else the focus gets lost
+                        Frame.SetAction(new MoveObjects(targets));
+                        Clear();
+                    }
                     return true;
                 case "MenuId.Object.Rotate":
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
-                    Frame.SetAction(new RotateObjectsAction(new GeoObjectList(selectedObjects)));
-                    Clear();
+                    {
+                        if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
+                        cadFrame.ControlCenter.ShowPropertyPage("Action");
+                        Frame.SetAction(new RotateObjectsAction(targets));
+                        Clear();
+                    }
                     return true;
                 case "MenuId.Object.Scale":
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
-                    Frame.SetAction(new ScaleObjects(new GeoObjectList(selectedObjects)));
-                    Clear();
+                    {
+                        if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
+                        cadFrame.ControlCenter.ShowPropertyPage("Action");
+                        Frame.SetAction(new ScaleObjects(targets));
+                        Clear();
+                    }
                     return true;
                 case "MenuId.Object.Reflect":
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
-                    Frame.SetAction(new ReflectObjectsAction(new GeoObjectList(selectedObjects)));
-                    Clear();
+                    {
+                        if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
+                        cadFrame.ControlCenter.ShowPropertyPage("Action");
+                        Frame.SetAction(new ReflectObjectsAction(targets));
+                        Clear();
+                    }
                     return true;
                 case "MenuId.Copy.Matrix":
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
-                    Frame.SetAction(new CopyMatrixObjects(new GeoObjectList(selectedObjects)));
-                    Clear();
+                    {
+                        if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
+                        cadFrame.ControlCenter.ShowPropertyPage("Action");
+                        Frame.SetAction(new CopyMatrixObjects(targets));
+                        Clear();
+                    }
                     return true;
                 case "MenuId.Copy.Circular":
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
-                    Frame.SetAction(new CopyCircularObjects(new GeoObjectList(selectedObjects)));
-                    Clear();
+                    {
+                        if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
+                        cadFrame.ControlCenter.ShowPropertyPage("Action");
+                        Frame.SetAction(new CopyCircularObjects(targets));
+                        Clear();
+                    }
                     return true;
                 case "MenuId.Align.Left":
-                    PositionObjects.AlignLeft(new GeoObjectList(selectedObjects), Frame.ActiveView.Projection, Frame.Project);
+                    {
+                        if (TryGetModifiableSelection(out GeoObjectList targets)) PositionObjects.AlignLeft(targets, Frame.ActiveView.Projection, Frame.Project);
+                    }
                     return true;
                 case "MenuId.Align.Hcenter":
-                    PositionObjects.AlignHcenter(new GeoObjectList(selectedObjects), Frame.ActiveView.Projection, Frame.Project);
+                    {
+                        if (TryGetModifiableSelection(out GeoObjectList targets)) PositionObjects.AlignHcenter(targets, Frame.ActiveView.Projection, Frame.Project);
+                    }
                     return true;
                 case "MenuId.Align.Right":
-                    PositionObjects.AlignRight(new GeoObjectList(selectedObjects), Frame.ActiveView.Projection, Frame.Project);
+                    {
+                        if (TryGetModifiableSelection(out GeoObjectList targets)) PositionObjects.AlignRight(targets, Frame.ActiveView.Projection, Frame.Project);
+                    }
                     return true;
                 case "MenuId.Align.Top":
-                    PositionObjects.AlignTop(new GeoObjectList(selectedObjects), Frame.ActiveView.Projection, Frame.Project);
+                    {
+                        if (TryGetModifiableSelection(out GeoObjectList targets)) PositionObjects.AlignTop(targets, Frame.ActiveView.Projection, Frame.Project);
+                    }
                     return true;
                 case "MenuId.Align.Vcenter":
-                    PositionObjects.AlignVcenter(new GeoObjectList(selectedObjects), Frame.ActiveView.Projection, Frame.Project);
+                    {
+                        if (TryGetModifiableSelection(out GeoObjectList targets)) PositionObjects.AlignVcenter(targets, Frame.ActiveView.Projection, Frame.Project);
+                    }
                     return true;
                 case "MenuId.Align.Center":
-                    PositionObjects.AlignCenter(new GeoObjectList(selectedObjects), Frame.ActiveView.Projection, Frame.Project);
+                    {
+                        if (TryGetModifiableSelection(out GeoObjectList targets)) PositionObjects.AlignCenter(targets, Frame.ActiveView.Projection, Frame.Project);
+                    }
                     return true;
                 case "MenuId.Align.Bottom":
-                    PositionObjects.AlignBottom(new GeoObjectList(selectedObjects), Frame.ActiveView.Projection, Frame.Project);
+                    {
+                        if (TryGetModifiableSelection(out GeoObjectList targets)) PositionObjects.AlignBottom(targets, Frame.ActiveView.Projection, Frame.Project);
+                    }
                     return true;
                 case "MenuId.Space.Down":
-                    PositionObjects.SpaceDown(new GeoObjectList(selectedObjects), Frame.ActiveView.Projection, Frame.Project);
+                    {
+                        if (TryGetModifiableSelection(out GeoObjectList targets)) PositionObjects.SpaceDown(targets, Frame.ActiveView.Projection, Frame.Project);
+                    }
                     return true;
                 case "MenuId.Space.Across":
-                    PositionObjects.SpaceAcross(new GeoObjectList(selectedObjects), Frame.ActiveView.Projection, Frame.Project);
+                    {
+                        if (TryGetModifiableSelection(out GeoObjectList targets)) PositionObjects.SpaceAcross(targets, Frame.ActiveView.Projection, Frame.Project);
+                    }
                     return true;
                 case "MenuId.Same.Width":
-                    PositionObjects.SameWidth(new GeoObjectList(selectedObjects), Frame.ActiveView.Projection, Frame.Project);
+                    {
+                        if (TryGetModifiableSelection(out GeoObjectList targets)) PositionObjects.SameWidth(targets, Frame.ActiveView.Projection, Frame.Project);
+                    }
                     return true;
                 case "MenuId.Same.Height":
-                    PositionObjects.SameHeight(new GeoObjectList(selectedObjects), Frame.ActiveView.Projection, Frame.Project);
+                    {
+                        if (TryGetModifiableSelection(out GeoObjectList targets)) PositionObjects.SameHeight(targets, Frame.ActiveView.Projection, Frame.Project);
+                    }
                     return true;
                 case "MenuId.RPCDialog":
 #if !AVALONIA
@@ -4474,35 +4519,38 @@ namespace ShapeIt
                 case "MenuId.Edit.Paste":
                     CommandState.Enabled = Frame.UIService.HasClipboardData(typeof(GeoObjectList));
                     return true;
-                case "MenuId.Edit.Copy":
+                case "MenuId.Edit.Copy": // copying to the clipboard doesn't modify the selected objects
+                case "MenuId.Object.Delete": // handled by the focused property entry (see ProcessContextMenu)
+                    CommandState.Enabled = modelligIsActive && selectedObjects.Any();
+                    return true;
                 case "MenuId.Object.Reflect":
                 case "MenuId.Object.Scale":
                 case "MenuId.Object.Rotate":
                 case "MenuId.Object.Move":
-                case "MenuId.Object.Delete":
                 case "MenuId.Copy.Matrix":
                 case "MenuId.Copy.Circular":
-                    CommandState.Enabled = modelligIsActive && selectedObjects.Any();
-                    return true;
                 case "MenuId.Align.Hcenter":
                 case "MenuId.Align.Vcenter":
                 case "MenuId.Align.Center":
-                    CommandState.Enabled = modelligIsActive && (selectedObjects.Count > 0);
+                    // only free model objects may be modified, never the curve of an edge or a face of a shell
+                    CommandState.Enabled = modelligIsActive && AllFreeModelObjects(selectedObjects);
                     return true;
-                case "MenuId.Object.MakePath":
                 case "MenuId.Align.Left":
                 case "MenuId.Align.Right":
                 case "MenuId.Align.Top":
                 case "MenuId.Align.Bottom":
                 case "MenuId.Same.Width":
                 case "MenuId.Same.Height":
+                    CommandState.Enabled = modelligIsActive && (selectedObjects.Count > 1) && AllFreeModelObjects(selectedObjects);
+                    return true;
+                case "MenuId.Object.MakePath":
                 case "MenuId.Save.Symbol":
                 case "MenuId.SelectedObjects.ComposeAll":
                     CommandState.Enabled = modelligIsActive && (selectedObjects.Count > 1);
                     return true;
                 case "MenuId.Space.Down":
                 case "MenuId.Space.Across":
-                    CommandState.Enabled = modelligIsActive && (selectedObjects.Count > 2);
+                    CommandState.Enabled = modelligIsActive && (selectedObjects.Count > 2) && AllFreeModelObjects(selectedObjects);
                     return true;
                 default: return false;
             }
@@ -4520,6 +4568,29 @@ namespace ShapeIt
                 return new GeoObjectList(selectedObjects);
             }
         }
+
+        /// <summary>
+        /// True, when <paramref name="go"/> may be moved, rotated, scaled, reflected or deleted as a whole:
+        /// only objects that reside directly in a model. The curve of an edge (owner is the edge), a face of a shell
+        /// or any other part of a composed object must never be modified this way, because it would break its owner.
+        /// </summary>
+        private static bool IsFreeModelObject(IGeoObject go) => go != null && go.Owner is Model;
+
+        /// <summary>
+        /// The selected objects as targets of a general modification (move, rotate, reflect, align, ...).
+        /// Returns false, when nothing is selected or when any of the selected objects is not a free model object:
+        /// the whole command is refused rather than silently applied to a part of the selection.
+        /// </summary>
+        private bool TryGetModifiableSelection(out GeoObjectList targets)
+        {
+            targets = new GeoObjectList(selectedObjects);
+            return targets.Count > 0 && selectedObjects.All(IsFreeModelObject);
+        }
+
+        /// <summary>
+        /// True, when <paramref name="objects"/> is not empty and all of them may be modified as a whole (see <see cref="IsFreeModelObject"/>).
+        /// </summary>
+        private static bool AllFreeModelObjects(IEnumerable<IGeoObject> objects) => objects.Any() && objects.All(IsFreeModelObject);
 
     }
 }
