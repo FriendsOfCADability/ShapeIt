@@ -101,10 +101,9 @@ namespace ShapeIt.Browser
                 // 8. Wire up the ShapeIt modelling property page (mirrors MainWindow.Initialize step 8).
                 //    ModellingPropertyEntries lives in namespace ShapeIt; fully-qualify to avoid
                 //    ambiguity with the ShapeIt.Browser namespace this file is in.
-                var modellingPage = _frame.ControlCenter.AddPropertyPage("Modelling", 6);
+                //    The modelling entries are shown on the property page "Action" by ShapeIt's SelectAction.
                 _modellingPropertyEntries = new global::ShapeIt.ModellingPropertyEntries(_frame);
-                modellingPage.Add(_modellingPropertyEntries, false);
-                _frame.ControlCenter.ShowPropertyPage("Modelling");
+                _frame.ControlCenter.ShowPropertyPage("Action");
 
                 // Let the touch viewport know when the modelling pick already selected something
                 // (in modelling mode the action's SelectedObjects list stays empty), so the tap

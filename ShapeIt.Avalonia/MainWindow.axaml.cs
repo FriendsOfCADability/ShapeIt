@@ -106,13 +106,12 @@ public partial class MainWindow : Window, ICommandHandler
 
         // 8. Wire up the ShapeIt modelling property page.
         //    ActiveView is guaranteed non-null after step 5.
-        IPropertyPage modellingPage = cadFrame.ControlCenter.AddPropertyPage("Modelling", 6);
+        //    The modelling entries are shown on the property page "Action" by ShapeIt's SelectAction.
         modellingPropertyEntries = new ModellingPropertyEntries(cadFrame);
-        modellingPage.Add(modellingPropertyEntries, false);
         // one button per template, with the template's icon
         modellingPropertyEntries.TemplatesChanged += () =>
             toolBars?.SetDynamicToolBar("Templates", modellingPropertyEntries.TemplateToolbarIds());
-        cadFrame.ControlCenter.ShowPropertyPage("Modelling");
+        cadFrame.ControlCenter.ShowPropertyPage("Action");
 
         // Route main-menu / toolbar commands to ModellingPropertyEntries first — this is what
         // MainForm.OnCommand does by override in the WinForms variant. The Avalonia app does not

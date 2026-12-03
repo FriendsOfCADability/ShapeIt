@@ -33,7 +33,7 @@ namespace ShapeIt
         /// </summary>
         public bool TouchPick(Point location, IView vw, int pickRadius, bool addRemove = false, bool wholeSolid = false)
         {
-            if (!modelligIsActive || !cadFrame.ControlCenter.GetPropertyPage("Modelling").IsOnTop()) return false;
+            if (!modelligIsActive || !cadFrame.ControlCenter.GetPropertyPage("Action").IsOnTop() || !(cadFrame.ActiveAction is SelectAction)) return false;
             MouseEventArgs e = new MouseEventArgs { X = location.X, Y = location.Y, Location = location };
             if (GetCursorPosition(e, vw) == CursorPosition.OverHotSpot) return false;
             PickArea pickArea = vw.Projection.GetPickSpace(new Rectangle(location.X - pickRadius, location.Y - pickRadius, pickRadius * 2, pickRadius * 2));

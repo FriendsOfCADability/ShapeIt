@@ -37,6 +37,23 @@ namespace ShapeIt
         /// </summary>
         public override string GetID() => "SelectObjects";
 
+        /// <summary>
+        /// The SelectAction has been set or an action on top of it has been removed: the modelling entries are shown on the page "Action".
+        /// </summary>
+        public override void OnActivate(CADability.Actions.Action OldActiveAction, bool SettingAction)
+        {
+            base.OnActivate(OldActiveAction, SettingAction);
+            modelling.ShowOnActionPage(OldActiveAction);
+        }
+        /// <summary>
+        /// Another action is set on top of this action (it shows its input on the page "Action") or this action is removed (project closed).
+        /// </summary>
+        public override void OnInactivate(CADability.Actions.Action NewActiveAction, bool RemovingAction)
+        {
+            modelling.HideFromActionPage(NewActiveAction);
+            base.OnInactivate(NewActiveAction, RemovingAction);
+        }
+
         public override void OnMouseDown(MouseEventArgs e, IView vw)
         {
             modelling.ProcessMouse(MouseAction.MouseDown, e, vw);

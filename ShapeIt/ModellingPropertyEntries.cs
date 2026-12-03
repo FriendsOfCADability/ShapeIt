@@ -105,8 +105,6 @@ namespace ShapeIt
         public ModellingPropertyEntries(IFrame cadFrame) : base("Modelling.Properties")
         {
             this.cadFrame = cadFrame;
-            cadFrame.ActionTerminatedEvent += ActionTerminated;
-            cadFrame.ActionStartedEvent += ActionStarted;
 
             cadFrame.ViewsChangedEvent += ViewsChanged;
             modelligIsActive = true;
@@ -341,40 +339,62 @@ namespace ShapeIt
             cadFrame = theFrame;
             SelectAction.Install(cadFrame, this); // the SelectAction must be the bottom action, not CADability's SelectObjectsAction
             feedback.Attach(theFrame.ActiveView);
-            if (modelligIsActive)
-            {
-                propertyPage?.BringToFront();
-                cadFrame.SetControlCenterFocus("Modelling", "Modelling.Properties", true, false);
+            if (modelligIsActive && cadFrame.ActiveAction is SelectAction)
+            {   // no other action is running: show the modelling entries
+                cadFrame.ControlCenter.ShowPropertyPage("Action");
             }
         }
-        private void ActionStarted(CADability.Actions.Action action)
+
+        /// <summary>
+        /// Called by <see cref="SelectAction.OnActivate"/>: the SelectAction has been set or another action on top of it has been removed.
+        /// Shows this entry (the selection and its modelling operations) on the property page "Action".
+        /// </summary>
+        /// <param name="oldActiveAction">the action, which has been removed, null when the SelectAction has been set</param>
+        internal void ShowOnActionPage(CADability.Actions.Action? oldActiveAction)
         {
-            if (action is SelectAction) return; // the bottom action, set when a project is opened
-            if (modelligIsActive && !isHotspotMoving)
+            IPropertyPage? pp = cadFrame.ControlCenter.GetPropertyPage("Action");
+            if (pp == null) return;
+            if (propertyPage == null) // not yet on the page (it stays there while a hotspot is dragged)
             {
-                Select(); // selects this entry, which is the top entry for the page. By this, the current selected entry is beeing unselected and the display
-                          // of feedback objects is removed
+                if (oldActiveAction is IIntermediateConstruction ic)
+                {   // the value of a property of the selected object has been constructed: select this property again
+                    pp.Add(this, true);
+                    IPropertyEntry handled = ic.GetHandledProperty();
+                    if (handled != null)
+                    {
+                        pp.MakeVisible(handled);
+                        pp.SelectEntry(handled);
+                    }
+                }
+                else if (subEntries.Count > 0) PresentEntries(pp, false); // entries composed while another action was running
+                else pp.Add(this, true);
+            }
+        }
+
+        /// <summary>
+        /// Called by <see cref="SelectAction.OnInactivate"/>: another action is set on top of the SelectAction, or the SelectAction is removed
+        /// (when the project is closed). The selection is cleared and this entry is removed from the property page "Action", where the
+        /// new action shows its input. An action, which constructs the value of a property of the selected object (IIntermediateConstruction),
+        /// keeps the selection, and an action, which drags a hotspot ("[LeaveSelectProperties]" in its id), keeps this entry on the page.
+        /// </summary>
+        internal void HideFromActionPage(CADability.Actions.Action? newActiveAction)
+        {
+            string? newId = newActiveAction?.GetID();
+            bool leaveOnPage = isHotspotMoving || (newId != null && newId.Contains("[LeaveSelectProperties]"));
+            if (leaveOnPage) return; // the hotspot action modifies the selected object, which is shown with its properties
+            if (!(newActiveAction is IIntermediateConstruction))
+            {
+                Clear(); // the selection is not used by the new action
+                cadFrame.ActiveView?.Invalidate(PaintBuffer.DrawingAspect.Select, cadFrame.ActiveView.DisplayRectangle);
+            }
+            else
+            {   // keep the selection, but remove the feedback of the current entry
                 activeHotspots.Clear();
                 feedback.hotSpots.Clear();
-                feedback.Clear(); // additionally, but probably not necessary, because unselect of the current entry did the same
-                cadFrame.ActiveView.Invalidate(PaintBuffer.DrawingAspect.Select, cadFrame.ActiveView.DisplayRectangle);
-                subEntries.Clear();
-                IPropertyPage pp = propertyPage;
-                if (pp != null)
-                {
-                    pp.Remove(this); // to reflect this newly composed entry
-                    pp.Add(this, true);
-                }
-                if (action.GetID() != "SelectObjects") cadFrame.ControlCenter.ShowPropertyPage("Action");
+                feedback.Clear();
+                feedback.Refresh();
             }
-        }
-        private void ActionTerminated(CADability.Actions.Action action)
-        {
-            if (action is SelectAction) return; // removed, because the project is closed
-            if (modelligIsActive)
-            {
-                cadFrame.ControlCenter.ShowPropertyPage("Modelling");
-            }
+            propertyPage?.Remove(this);
         }
         /// <summary>
         /// Returns the point on the drawing plane of the current mouse position
@@ -534,8 +554,8 @@ namespace ShapeIt
                     // when only a single click (not dragging a selections rectangle) then we also want to show the parent objects (i.e. the solid)
                     // when the control key is pressed, we want to add or remove from the current selection
                     bool addOrRemove = (cadFrame.UIService.ModifierKeys & Keys.Control) == Keys.Control;
-                    // the user may have switched to another property page: the selection is shown on the modelling page
-                    if (!cadFrame.ControlCenter.GetPropertyPage("Modelling").IsOnTop()) cadFrame.ControlCenter.ShowPropertyPage("Modelling");
+                    // the user may have switched to another property page: the selection is shown on the action page
+                    if (!cadFrame.ControlCenter.GetPropertyPage("Action").IsOnTop()) cadFrame.ControlCenter.ShowPropertyPage("Action");
                     ComposeModellingEntries(objectsUnderCursor, vw, pickArea, !onlyInside, addOrRemove, singlePick: !multiple); // when should we use alsoParent==false?
                     IsOpen = true;
                     Refresh();
@@ -784,7 +804,7 @@ namespace ShapeIt
                 lastClickObjects = new List<IGeoObject>();
             }
             // what to focus after the selection changed?
-            IPropertyEntry pe = propertyPage.GetCurrentSelection();
+            IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
             while (pe != null && FindParent(this, pe) != this)
             {
                 pe = FindParent(this, pe);
@@ -1185,12 +1205,25 @@ namespace ShapeIt
 
 
 
+            subEntries.RemoveAll(entry => entry == null);
+            lastPossibleSelectionId = possibleSelectionId;
             IPropertyPage pp = propertyPage;
-            if (pp != null)
+            if (pp != null) PresentEntries(pp, preferMostSpecific);
+            // else: another action is running, the entries will be shown, when the SelectAction is active again (see ShowOnActionPage)
+        }
+
+        private string lastPossibleSelectionId = string.Empty; // the entry to select by the edge->curve->face->solid priority, see PresentEntries
+
+        /// <summary>
+        /// Shows the newly composed entries on the property page <paramref name="pp"/>: the first level entries are closed, except the one
+        /// of the last selected category (or the one by the edge->curve->face->solid priority), which is opened and selected.
+        /// </summary>
+        private void PresentEntries(IPropertyPage pp, bool preferMostSpecific)
+        {
+            string possibleSelectionId = lastPossibleSelectionId;
             {
                 // pp.Refresh(this); // doesn't do the job, so we must remove and add
                 pp.Remove(this); // to reflect this newly composed entry
-                subEntries.RemoveAll(entry => entry == null);
                 pp.Add(this, true);
                 // close all first level entries
                 for (int i = 0; i < subEntries.Count; ++i)
@@ -1343,7 +1376,6 @@ namespace ShapeIt
             };
             mapToCurve.ExecuteMenu = (frame) =>
             {
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 frame.SetAction(new MapToCurveAction(solids));
                 return true;
             };
@@ -1457,7 +1489,6 @@ namespace ShapeIt
             DirectMenuEntry makeFillet = new DirectMenuEntry("MenuId.Fillet"); // too bad, no icon yet,
             makeFillet.ExecuteMenu = (frame) =>
             {
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 frame.SetAction(new RoundEdgesAction(edges));
                 return true;
             };
@@ -1474,7 +1505,6 @@ namespace ShapeIt
             DirectMenuEntry makeChamfer = new DirectMenuEntry("MenuId.Chamfer");
             makeChamfer.ExecuteMenu = (frame) =>
             {
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new ChamferEdgesAction(edges));
                 return true;
             };
@@ -1583,7 +1613,6 @@ namespace ShapeIt
                             };
                             extrude.ExecuteMenu = (frame) =>
                             {
-                                cadFrame.ControlCenter.ShowPropertyPage("Action");
                                 Face fc = Face.MakeFace(new PlaneSurface(plane), new SimpleShape(bdrs[capturedI]));
                                 if (fc == null) return false;
                                 frame.SetAction(new ExtrudeFacesAction([fc]));
@@ -1606,7 +1635,6 @@ namespace ShapeIt
                             };
                             rotate.ExecuteMenu = (frame) =>
                             {
-                                cadFrame.ControlCenter.ShowPropertyPage("Action");
                                 Face fc = Face.MakeFace(new PlaneSurface(plane), new SimpleShape(bdrs[capturedI]));
                                 if (fc == null) return false;
                                 frame.SetAction(new RotateFacesAction([fc]));
@@ -1617,7 +1645,6 @@ namespace ShapeIt
                             DirectMenuEntry helixExtrudeFace = new DirectMenuEntry("MenuId.HelicalExtrude");
                             helixExtrudeFace.ExecuteMenu = (frame) =>
                             {
-                                cadFrame.ControlCenter.ShowPropertyPage("Action");
                                 Face fc = Face.MakeFace(new PlaneSurface(plane), new SimpleShape(bdrs[capturedI]));
                                 if (fc == null) return false;
                                 cadFrame.SetAction(new HelicalExtrudeAction(fc));
@@ -1673,7 +1700,6 @@ namespace ShapeIt
                                     };
                                     extrude.ExecuteMenu = (frame) =>
                                     {
-                                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                                         Face fc = Face.MakeFace(new PlaneSurface(plane), forFace);
                                         if (fc == null) return false;
                                         frame.SetAction(new ExtrudeFacesAction([fc]));
@@ -1696,7 +1722,6 @@ namespace ShapeIt
                                     };
                                     rotate.ExecuteMenu = (frame) =>
                                     {
-                                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                                         Face fc = Face.MakeFace(new PlaneSurface(plane), forFace);
                                         if (fc == null) return false;
                                         frame.SetAction(new RotateFacesAction([fc]));
@@ -1707,7 +1732,6 @@ namespace ShapeIt
                                     DirectMenuEntry helixExtrudeFace = new DirectMenuEntry("MenuId.HelicalExtrude");
                                     helixExtrudeFace.ExecuteMenu = (frame) =>
                                     {
-                                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                                         Face fc = Face.MakeFace(new PlaneSurface(plane), new SimpleShape(bdrs[capturedI]));
                                         if (fc == null) return false;
                                         cadFrame.SetAction(new HelicalExtrudeAction(fc));
@@ -1762,7 +1786,6 @@ namespace ShapeIt
                 DirectMenuEntry extrude = new DirectMenuEntry("MenuId.Constr.Solid.FaceExtrude"); // too bad, no icon yet, would be 159
                 extrude.ExecuteMenu = (frame) =>
                 {
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
                     frame.SetAction(new ExtrudeFacesAction([fc]));
                     return true;
                 };
@@ -1770,7 +1793,6 @@ namespace ShapeIt
                 DirectMenuEntry rotate = new DirectMenuEntry("MenuId.Constr.Solid.FaceRotate"); // too bad, no icon yet, would be 160
                 rotate.ExecuteMenu = (frame) =>
                 {
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
                     frame.SetAction(new RotateFacesAction([fc]));
                     return true;
                 };
@@ -1778,7 +1800,6 @@ namespace ShapeIt
                 DirectMenuEntry helixExtrudeFace = new DirectMenuEntry("MenuId.HelicalExtrude");
                 helixExtrudeFace.ExecuteMenu = (frame) =>
                 {
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
                     cadFrame.SetAction(new HelicalExtrudeAction(fc));
                     return true;
                 };
@@ -1877,7 +1898,7 @@ namespace ShapeIt
         /// </summary>
         private void Clear()
         {
-            IPropertyEntry pe = propertyPage.GetCurrentSelection();
+            IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
             while (pe != null && FindParent(this, pe) != this)
             {
                 pe = FindParent(this, pe);
@@ -1970,7 +1991,6 @@ namespace ShapeIt
                                 cadFrame.ActiveView.Model.Remove(curve as IGeoObject);
                             }
                         };
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(action);
                         return true;
                     };
@@ -1993,7 +2013,6 @@ namespace ShapeIt
                                 cadFrame.ActiveView.Model.Remove(curve as IGeoObject);
                             }
                         };
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(action);
                         return true;
                     };
@@ -2009,7 +2028,6 @@ namespace ShapeIt
                     DirectMenuEntry helixExtrudeFace = new DirectMenuEntry("MenuId.HelicalExtrude");
                     helixExtrudeFace.ExecuteMenu = (frame) =>
                     {
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         cadFrame.SetAction(new HelicalExtrudeAction(fc));
                         return true;
                     };
@@ -2039,7 +2057,6 @@ namespace ShapeIt
                                 cadFrame.ActiveView.Model.Remove(curve as IGeoObject);
                             }
                         };
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(action);
                         return true;
                     };
@@ -2153,7 +2170,6 @@ namespace ShapeIt
                         cadFrame.ActiveView.Model.Remove(text);
                     }
                 };
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 frame.SetAction(action);
                 return true;
             };
@@ -2188,7 +2204,6 @@ namespace ShapeIt
                         cadFrame.ActiveView.Model.Remove(text);
                     }
                 };
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 frame.SetAction(action);
                 return true;
             };
@@ -2243,7 +2258,6 @@ namespace ShapeIt
             {
                 if (!AllFreeModelObjects(capturedList)) return true; // never modify parts of other objects
                 Clear();
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new MoveObjects(capturedList));
                 return true;
             };
@@ -2252,7 +2266,6 @@ namespace ShapeIt
             {
                 if (!AllFreeModelObjects(capturedList)) return true; // never modify parts of other objects
                 Clear();
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new RotateObjectsAction(capturedList));
                 return true;
             };
@@ -2261,7 +2274,6 @@ namespace ShapeIt
             {
                 if (!AllFreeModelObjects(capturedList)) return true; // never modify parts of other objects
                 Clear();
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new ScaleObjects(capturedList));
                 return true;
             };
@@ -2270,7 +2282,6 @@ namespace ShapeIt
             {
                 if (!AllFreeModelObjects(capturedList)) return true; // never modify parts of other objects
                 Clear();
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new ReflectObjectsAction(capturedList));
                 return true;
             };
@@ -2374,7 +2385,6 @@ namespace ShapeIt
             DirectMenuEntry positionSolid = new DirectMenuEntry("MenuId.Solid.Position");
             positionSolid.ExecuteMenu = (frame) =>
             {
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new CenterAction(sld.Shells[0]));
                 this.Clear();
                 return true;
@@ -2391,7 +2401,6 @@ namespace ShapeIt
             DirectMenuEntry splitByPlane = new DirectMenuEntry("MenuId.Solid.SplitByPlane");
             splitByPlane.ExecuteMenu = (frame) =>
             {
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new SplitSolidByPlane(sld));
                 this.Clear();
                 return true;
@@ -2408,7 +2417,6 @@ namespace ShapeIt
             DirectMenuEntry planeIntersectionPath = new DirectMenuEntry("MenuId.Solid.PlaneIntersetionPath");
             planeIntersectionPath.ExecuteMenu = (frame) =>
             {
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new SolidPlaneIntersectionPathAction(sld));
                 this.Clear();
                 return true;
@@ -2459,7 +2467,6 @@ namespace ShapeIt
                     mhSubtractFrom.ExecuteMenu = (frame) =>
                     {
                         this.Clear();
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(new SelectSecondSolidAction(sld, BooleanOperation.Operation.difference));
                         return true;
                     };
@@ -2487,7 +2494,6 @@ namespace ShapeIt
                     mhUniteWith.ExecuteMenu = (frame) =>
                     {
                         this.Clear();
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(new SelectSecondSolidAction(sld, BooleanOperation.Operation.union));
                         return true;
                     };
@@ -2506,7 +2512,6 @@ namespace ShapeIt
                     mhIntersectWith.ExecuteMenu = (frame) =>
                     {
                         this.Clear();
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(new SelectSecondSolidAction(sld, BooleanOperation.Operation.intersection));
                         return true;
                     };
@@ -2525,7 +2530,6 @@ namespace ShapeIt
                     mhSplitWith.ExecuteMenu = (frame) =>
                     {
                         this.Clear();
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(new SelectSecondSolidAction(sld, BooleanOperation.Operation.clip));
                         return true;
                     };
@@ -2555,7 +2559,6 @@ namespace ShapeIt
             };
             offsetSolid.ExecuteMenu = (frame) =>
             {
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new OffsetSolidAction(sld));
                 this.Clear();
                 return true;
@@ -2820,7 +2823,6 @@ namespace ShapeIt
                     bool useDiameter = i == 1;
                     edgeRadiusOrDiameter.ExecuteMenu = (frame) =>
                     {
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         cadFrame.SetAction(new ParametricsEdgeRadiusAction(edges, GeoPoint.Invalid, useDiameter));
                         return true;
                     };
@@ -2837,7 +2839,6 @@ namespace ShapeIt
                 DirectMenuEntry makeFillet = new DirectMenuEntry("MenuId.Fillet");
                 makeFillet.ExecuteMenu = (frame) =>
                 {
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
                     cadFrame.SetAction(new RoundEdgesAction(edges));
                     return true;
                 };
@@ -2853,7 +2854,6 @@ namespace ShapeIt
                 DirectMenuEntry makeChamfer = new DirectMenuEntry("MenuId.Chamfer");
                 makeChamfer.ExecuteMenu = (frame) =>
                 {
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
                     cadFrame.SetAction(new ChamferEdgesAction(edges));
                     return true;
                 };
@@ -2873,7 +2873,6 @@ namespace ShapeIt
                     rotateMenu.ExecuteMenu = (frame) =>
                     {
                         ParametricsAngleAction pa = new ParametricsAngleAction(edg.PrimaryFace, edg.SecondaryFace, rotationAxis1, fromHere1, toHere1, edg, cadFrame);
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         cadFrame.SetAction(pa);
                         return true;
                     };
@@ -2894,7 +2893,6 @@ namespace ShapeIt
                     rotateMenu.ExecuteMenu = (frame) =>
                     {
                         ParametricsAngleAction pa = new ParametricsAngleAction(edg.SecondaryFace, edg.PrimaryFace, rotationAxis2, fromHere2, toHere2, edg, cadFrame);
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         cadFrame.SetAction(pa);
                         return true;
                     };
@@ -3044,7 +3042,6 @@ namespace ShapeIt
                     mate.ExecuteMenu = (frame) =>
                     {
                         MateFacesAction po = new MateFacesAction(fc);
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         cadFrame.SetAction(po);
                         return true;
                     };
@@ -3068,7 +3065,6 @@ namespace ShapeIt
                     makeHollow.ExecuteMenu = (frame) =>
                     {
                         MakeHollowAction mha = new MakeHollowAction(fc);
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(mha);
                         return true;
                     };
@@ -3093,7 +3089,6 @@ namespace ShapeIt
                     gauge.ExecuteMenu = (frame) =>
                     {
                         ParametricsOffsetAction po = new ParametricsOffsetAction(frontSide, backSide, cadFrame, fc, touchingPoint, thickness);
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         cadFrame.SetAction(po);
                         return true;
                     };
@@ -3118,7 +3113,6 @@ namespace ShapeIt
                     center.ExecuteMenu = (frame) =>
                     {
                         ParametricsCenterAction pca = new ParametricsCenterAction(faces);
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(pca);
                         return true;
                     };
@@ -3139,7 +3133,6 @@ namespace ShapeIt
                 faceDistTo.ExecuteMenu = (frame) =>
                 {
                     ParametricPositionAction pp = new ParametricPositionAction(faces, fc, touchingPoint);
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
                     frame.SetAction(pp);
                     return true;
                 };
@@ -3170,7 +3163,6 @@ namespace ShapeIt
                         faceDist.ExecuteMenu = (frame) =>
                         {
                             ParametricsDistanceAction pd = new ParametricsDistanceAction(capturedDistTo, capturedFaceI, capturedPoint2, capturedPoint1, touchingPoint, cadFrame);
-                            cadFrame.ControlCenter.ShowPropertyPage("Action");
                             frame.SetAction(pd);
                             return true;
                         };
@@ -3209,7 +3201,6 @@ namespace ShapeIt
                                     rotateMenu.ExecuteMenu = (frame) =>
                                     {
                                         ParametricsAngleAction pa = new ParametricsAngleAction(capturedFace, otherFace, rotationAxis, fromHere, toHere, edge, cadFrame);
-                                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                                         frame.SetAction(pa);
                                         return true;
                                     };
@@ -3302,7 +3293,6 @@ namespace ShapeIt
                     ParametricsExtrudeAction? ppea = ParametricsExtrudeAction.Create(fc.Owner as Shell, extrFace, pointOnFace, [arrow1, arrow2], minObject, maxObject, cadFrame);
                     ParametricsExtrudeActionOld pea = new ParametricsExtrudeActionOld(minObject, maxObject, lfaces, ledges, lplane, extrFace,
                         pointOnFace, new Face[] { arrow1, arrow2 }, cadFrame);
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
                     cadFrame.SetAction(pea);
                     return true;
                 };
@@ -3402,7 +3392,6 @@ namespace ShapeIt
             positionFeature.ExecuteMenu = (frame) =>
             {
                 PositionAction pa = new PositionAction(new FeaturePart(shell, featureFaces, feature, isGap), movingAxis);
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 frame.SetAction(pa);
                 Clear();
                 return true;
@@ -3421,7 +3410,6 @@ namespace ShapeIt
                 if (shell.Owner is Solid sld)
                 {
                     // show the solid with its properties, which contain the new feature name to be edited
-                    cadFrame.ControlCenter.ShowPropertyPage("Modelling");
                     ComposeModellingEntries(new GeoObjectList(sld), cadFrame.ActiveView, null);
                     IPropertyEntry toEdit = cadFrame.ControlCenter.FindItem(name);
                     if (toEdit != null)
@@ -3654,7 +3642,6 @@ namespace ShapeIt
                 fr.ExecuteMenu = (frame) =>
                 {
                     ParametricsRadiusAction pr = new ParametricsRadiusAction(connectedFillets.ToArray(), cadFrame, true, touchingPoint);
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
                     frame.SetAction(pr);
                     return true;
                 };
@@ -3718,7 +3705,6 @@ namespace ShapeIt
                     mh.ExecuteMenu = (frame) =>
                     {
                         ParametricsRadiusAction pr = new ParametricsRadiusAction(lconnected.ToArray(), cadFrame, false, touchingPoint);
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(pr);
                         return true;
                     };
@@ -3768,7 +3754,6 @@ namespace ShapeIt
                             return true;
                         }
                         PositionAction pa = new PositionAction(part, axis);
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(pa);
                         return true;
                     };
@@ -3833,7 +3818,6 @@ namespace ShapeIt
                                         mh.ExecuteMenu = (frame) =>
                                         {
                                             ParametricsDistanceAction pd = new ParametricsDistanceAction(new Face[] { o2.OtherFace(face) }, new Face[] { o1.OtherFace(face) }, p2, p1, touchingPoint, cadFrame);
-                                            cadFrame.ControlCenter.ShowPropertyPage("Action");
                                             cadFrame.SetAction(pd);
                                             return true;
                                         };
@@ -3863,7 +3847,6 @@ namespace ShapeIt
                 DirectMenuEntry extrudeFace = new DirectMenuEntry("MenuId.ExtrudeFace");
                 extrudeFace.ExecuteMenu = (frame) =>
                 {
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
                     cadFrame.SetAction(new ExtrudeFacesAction([face]));
                     return true;
                 };
@@ -3881,7 +3864,6 @@ namespace ShapeIt
                 DirectMenuEntry rotateFace = new DirectMenuEntry("MenuId.Constr.Solid.FaceRotate"); // too bad, no icon yet, would be 160
                 rotateFace.ExecuteMenu = (frame) =>
                 {
-                    cadFrame.ControlCenter.ShowPropertyPage("Action");
                     frame.SetAction(new RotateFacesAction([face]));
                     return true;
                 };
@@ -3904,7 +3886,6 @@ namespace ShapeIt
             DirectMenuEntry helixExtrudeFace = new DirectMenuEntry("MenuId.HelicalExtrude");
             helixExtrudeFace.ExecuteMenu = (frame) =>
             {
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new HelicalExtrudeAction(face));
                 return true;
             };
@@ -4020,7 +4001,6 @@ namespace ShapeIt
 
             if (MenuId.StartsWith(TemplateCommandPrefix) && mcpServer.templates.ContainsKey(MenuId.Substring(TemplateCommandPrefix.Length)))
             {   // a button of the "Templates" toolbar
-                cadFrame.ControlCenter.ShowPropertyPage("Action");
                 cadFrame.SetAction(new RpcTemplateAction(mcpServer, MenuId.Substring(TemplateCommandPrefix.Length)));
                 return true;
             }
@@ -4118,7 +4098,6 @@ namespace ShapeIt
                 case "MenuId.Object.Move":
                     {
                         if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
-                        cadFrame.ControlCenter.ShowPropertyPage("Action"); // to show the actions input fields, before setting the action, because else the focus gets lost
                         Frame.SetAction(new MoveObjects(targets));
                         Clear();
                     }
@@ -4126,7 +4105,6 @@ namespace ShapeIt
                 case "MenuId.Object.Rotate":
                     {
                         if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         Frame.SetAction(new RotateObjectsAction(targets));
                         Clear();
                     }
@@ -4134,7 +4112,6 @@ namespace ShapeIt
                 case "MenuId.Object.Scale":
                     {
                         if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         Frame.SetAction(new ScaleObjects(targets));
                         Clear();
                     }
@@ -4142,7 +4119,6 @@ namespace ShapeIt
                 case "MenuId.Object.Reflect":
                     {
                         if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         Frame.SetAction(new ReflectObjectsAction(targets));
                         Clear();
                     }
@@ -4150,7 +4126,6 @@ namespace ShapeIt
                 case "MenuId.Copy.Matrix":
                     {
                         if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         Frame.SetAction(new CopyMatrixObjects(targets));
                         Clear();
                     }
@@ -4158,7 +4133,6 @@ namespace ShapeIt
                 case "MenuId.Copy.Circular":
                     {
                         if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
-                        cadFrame.ControlCenter.ShowPropertyPage("Action");
                         Frame.SetAction(new CopyCircularObjects(targets));
                         Clear();
                     }
@@ -4441,7 +4415,6 @@ namespace ShapeIt
                         templateMenu.IconId = TemplateMenuId(item.Key);
                         templateMenu.ExecuteMenu = (frame) =>
                         {
-                            cadFrame.ControlCenter.ShowPropertyPage("Action");
                             frame.SetAction(new RpcTemplateAction(mcpServer, item.Key));
                             return true;
                         };
@@ -4463,7 +4436,6 @@ namespace ShapeIt
                 pp.Remove(this); // to reflect this newly composed entry
                 pp.Add(this, true);
             }
-            //if (action.GetID() != "SelectObjects") cadFrame.ControlCenter.ShowPropertyPage("Action");
         }
 
         public bool OnUpdateCommand(string MenuId, CommandState CommandState)
@@ -4545,7 +4517,8 @@ namespace ShapeIt
         private SelectionTargets ResolveTargets()
         {
             if (currentlySelected.Count == 0) return SelectionTargets.None;
-            IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
+            if (propertyPage == null) return SelectionTargets.None; // another action is running, the selection is not shown
+            IPropertyEntry? pe = propertyPage.GetCurrentSelection();
             while (pe != null && pe != this)
             {
                 if (pe is SelectEntry se && se.Targets != null) return se.Targets;

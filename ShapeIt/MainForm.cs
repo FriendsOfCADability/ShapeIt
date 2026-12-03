@@ -321,14 +321,12 @@ namespace ShapeIt
                 catch (Exception) { }
                 ;
             };
-            // the following installs the property page for modelling. This connects all modelling
-            // tasks of ShapeIt with CADability
-            IPropertyPage modellingPropPage = CadFrame.ControlCenter.AddPropertyPage("Modelling", 6);
+            // the following connects all modelling tasks of ShapeIt with CADability: the modelling entries are shown
+            // on the property page "Action" by ShapeIt's SelectAction, the bottom action of the action stack
             modellingPropertyEntries = new ModellingPropertyEntries(CadFrame);
-            modellingPropPage.Add(modellingPropertyEntries, false);
             // one button per template, with the template's icon
             modellingPropertyEntries.TemplatesChanged += () => SetDynamicToolbar("Templates", modellingPropertyEntries.TemplateToolbarIds());
-            CadFrame.ControlCenter.ShowPropertyPage("Modelling");
+            CadFrame.ControlCenter.ShowPropertyPage("Action");
         }
 
         private void OnViewsChanged(IFrame theFrame)
