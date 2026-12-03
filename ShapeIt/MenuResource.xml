@@ -33,10 +33,6 @@
 				<MenuItem MenuId="MenuId.Object.Rotate" IconNr="86" />
 				<MenuItem MenuId="MenuId.Object.Scale" IconNr="87" />
 				<MenuItem MenuId="MenuId.Object.Reflect" IconNr="88" />
-				<MenuItem MenuId="MenuId.Object.Snap" IconNr="89" />
-				<MenuItem MenuId="MenuId.Object.Hatch" IconNr="25" />
-				<MenuItem MenuId="SEPARATOR" />
-				<MenuItem MenuId="MenuId.Save.Symbol" IconNr="165" />
 			</Popup>
 			<Popup MenuId="MenuId.Object.Arrange" IconNr="106" >
 				<MenuItem MenuId="MenuId.Copy.Matrix" IconNr="106" />
@@ -195,7 +191,6 @@
 				<MenuItem MenuId="MenuId.Constr.Face.ObjectExtrude"  IconNr="22"/>
 				<MenuItem MenuId="MenuId.Constr.Face.ObjectRotate"  IconNr="162"/>
 				<MenuItem MenuId="MenuId.Constr.Face.RuledFace"  IconNr="163"/>
-				<MenuItem MenuId="MenuId.SelectedObjects.SewFaces"  IconNr="168"/>
 				<!-- <MenuItem MenuId="MenuId.SelectedEdges.Round" /> z.Z. nur testweise implementiert -->
 			</Popup>
 			<Popup MenuId="MenuId.Tools" IconNr="28" >
@@ -256,68 +251,6 @@
 		</Popup>
 	</MainMenu>
 
-	<Popup MenuId="MenuId.SelectedObjects" Shortcuts="true">
-		<Popup MenuId="MenuId.SelectedObjects.Mode" Usage="3D">
-			<MenuItem MenuId="MenuId.SelectedObjects.Mode.All" />
-			<MenuItem MenuId="MenuId.SelectedObjects.Mode.FacesOnly" />
-			<MenuItem MenuId="MenuId.SelectedObjects.Mode.EdgesOnly" />
-		</Popup>
-		<MenuItem MenuId="MenuId.Edit.Cut" IconNr="3" />
-		<MenuItem MenuId="MenuId.Edit.Copy" IconNr="4" />
-		<MenuItem MenuId="MenuId.Edit.Paste" IconNr="5" />
-		<MenuItem MenuId="MenuId.Object.Delete" />
-		<MenuItem MenuId="SEPARATOR" />
-		<MenuItem MenuId="MenuId.Object.MakePath" />
-		<MenuItem MenuId="MenuId.SelectedObjects.ComposeAll" />
-		<MenuItem MenuId="MenuId.SelectedObjects.Decompose" />
-		<MenuItem MenuId="MenuId.SelectedObjects.Approximate" />
-		<MenuItem MenuId="MenuId.SelectedObjects.MakeFilter" />
-		<MenuItem MenuId="SEPARATOR" />
-		<Popup MenuId="MenuId.Object.Modify">
-			<MenuItem MenuId="MenuId.Object.Move" IconNr="85" />
-			<MenuItem MenuId="MenuId.Object.Rotate" IconNr="86" />
-			<MenuItem MenuId="MenuId.Object.Scale" IconNr="87" />
-			<MenuItem MenuId="MenuId.Object.Reflect" IconNr="88" />
-			<MenuItem MenuId="MenuId.Object.Snap" IconNr="89" />
-			<MenuItem MenuId="MenuId.Object.Hatch" IconNr="25" />
-			<MenuItem MenuId="SEPARATOR" />
-			<MenuItem MenuId="MenuId.Save.Symbol" IconNr="165" />
-		</Popup>
-		<Popup MenuId="MenuId.Object.Arrange" IconNr="106" >
-			<MenuItem MenuId="MenuId.Copy.Matrix" IconNr="106" />
-			<MenuItem MenuId="MenuId.Copy.Circular" IconNr="107" />
-			<MenuItem MenuId="MenuId.Align.Left"  IconNr="135" />
-			<MenuItem MenuId="MenuId.Align.Hcenter" IconNr="136"/>
-			<MenuItem MenuId="MenuId.Align.Right" IconNr="137"/>
-			<MenuItem MenuId="MenuId.Align.Top" IconNr="138"/>
-			<MenuItem MenuId="MenuId.Align.Vcenter" IconNr="139"/>
-			<MenuItem MenuId="MenuId.Align.Bottom" IconNr="140"/>
-			<MenuItem MenuId="MenuId.Align.Center" IconNr="206"/>
-			<MenuItem MenuId="MenuId.Space.Down" IconNr="144"/>
-			<MenuItem MenuId="MenuId.Space.Across" IconNr="143"/>
-			<MenuItem MenuId="MenuId.Same.Width" IconNr="145"/>
-			<MenuItem MenuId="MenuId.Same.Height" IconNr="146"/>
-		</Popup>
-		<Popup MenuId="MenuId.ConstrSelected.Face" IconNr="142" Usage="3D">
-			<MenuItem MenuId="MenuId.Constr.Face.FromSelectedObject"  IconNr="167"/>
-			<MenuItem MenuId="MenuId.Constr.Face.SelectedObjectExtrude"  IconNr="22"/>
-			<MenuItem MenuId="MenuId.Constr.Face.SelectedObjectRotate"  IconNr="162"/>
-			<MenuItem MenuId="MenuId.Constr.Face.SelectedRuledFace"  IconNr="163"/>
-			<MenuItem MenuId="MenuId.SelectedObjects.SewFaces" IconNr="168"/>
-		</Popup>
-		<Popup MenuId="MenuId.ConstrSelected.Solid" IconNr="141" Usage="3D">
-			<Popup MenuId="MenuId.Constr.Solid.ModifyMode"  IconNr="166">
-				<MenuItem MenuId="MenuId.Constr.Solid.ModifyMode.Unite" Flag="NotSticky"/>
-				<MenuItem MenuId="MenuId.Constr.Solid.ModifyMode.Subtract" Flag="NotSticky"/>
-			</Popup>
-			<MenuItem MenuId="MenuId.Constr.Solid.SelectedFaceExtrude"  IconNr="159"/>
-			<MenuItem MenuId="MenuId.Constr.Solid.SelectedFaceRotate"  IconNr="160"/>
-			<MenuItem MenuId="MenuId.Constr.Solid.SelectedRuledSolid"  IconNr="161"/>
-			<MenuItem MenuId="MenuId.Constr.Solid.Fuse"/>
-			<MenuItem MenuId="MenuId.Constr.Solid.Intersect"/>
-			<MenuItem MenuId="MenuId.Constr.Solid.Difference"/>
-		</Popup>
-	</Popup>
 	<Popup MenuId="MenuId.DrawingPlane" Shortcuts="true" Usage="3D">
 		<MenuItem MenuId="MenuId.DrawingPlane.StandardXY" />
 		<MenuItem MenuId="MenuId.DrawingPlane.StandardXY.Offset" />
@@ -880,7 +813,6 @@
 			<MenuItem MenuId="MenuId.Object.Rotate"/>
 			<MenuItem MenuId="MenuId.Object.Scale"/>
 			<MenuItem MenuId="MenuId.Object.Reflect"/>
-			<MenuItem MenuId="MenuId.Object.Snap"/>
 		</Popup>
 		<Popup MenuId= "Snap">
 			<MenuItem MenuId="MenuId.Activate.Grid"/>

@@ -35,8 +35,7 @@ namespace ShapeIt
     {
         private List<IPropertyEntry> subEntries = new List<IPropertyEntry>(); // the list of property entries in this property page
         private IFrame cadFrame; // the frame (root object of cadability)
-        private SelectObjectsAction selectAction; // the select action, which runs parallel to the modelling property page
-        private bool modelligIsActive; // if true, there is no normal or "old" CADability selection, but every mouseclick of the SelectObjectsAction is handled here
+        private bool modelligIsActive; // always true: the mouse input of the SelectAction (the bottom action) is handled here
         private bool selectionTabForced;
         private Feedback feedback;
         private PickArea lastPickArea; // for ComposeModellingEntries to avoid passing it to all methods
@@ -106,12 +105,6 @@ namespace ShapeIt
         public ModellingPropertyEntries(IFrame cadFrame) : base("Modelling.Properties")
         {
             this.cadFrame = cadFrame;
-            selectAction = cadFrame.ActiveAction as SelectObjectsAction;
-            if (selectAction != null)
-            {
-                selectAction.SelectedObjectListChangedEvent += SelectedObjectListChanged;
-                selectAction.ShowSelectedObjects = false; // we do the selection display with this class not with the SelectObjectsAction
-            }
             cadFrame.ActionTerminatedEvent += ActionTerminated;
             cadFrame.ActionStartedEvent += ActionStarted;
 
@@ -121,8 +114,6 @@ namespace ShapeIt
 
             cadFrame.ProjectOpenedEvent += OnProjectOpened;
             cadFrame.ProjectClosedEvent += OnProjectClosed;
-
-            cadFrame.ProcessContextMenuEvent += ProcessContextMenu;
 
             feedback = new Feedback();
             feedback.Attach(cadFrame.ActiveView);
@@ -335,6 +326,8 @@ namespace ShapeIt
             mcpServer.TemplatesChanged += RefreshTemplateCommands;
             if (mcpHttpServer != null)
                 mcpHttpServer.Server = mcpServer;
+            // CADability raises this event with an empty action stack and only sets its SelectObjectsAction, when the stack is still empty
+            if (theFrame.ActiveAction == null) theFrame.SetAction(new SelectAction(this));
         }
 
         private void OnObjectRemoved(IGeoObject go, ref bool cancel)
@@ -342,41 +335,11 @@ namespace ShapeIt
             Clear();
         }
 
-        private void ProcessContextMenu(ICommandHandler target, string MenuId, ref bool Processed)
-        {
-            if (MenuId == "MenuId.Object.Delete" && modelligIsActive)
-            {   // e.g. the delete key in the view, routed by the SelectObjectsAction: the same as the "Delete" command
-                if (DeleteSelection()) Processed = true;
-            }
-        }
-
-        private void SelectedObjectListChanged(SelectObjectsAction sender, GeoObjectList selectedObjects)
-        {
-            // the user is in "old" selection mode and has changed the selction. Clear all selections in modelling mode
-            // The selection has been modified by some other event, like exploding a path.
-            // Here we need to reset the SelectObjectsAction and set the selection in this class
-            if (modelligIsActive && selectedObjects.Count > 0)
-            {
-                cadFrame.ControlCenter.ShowPropertyPage("Modelling");
-                GeoObjectList toSelect = new GeoObjectList(selectedObjects);
-                sender.SetSelectedObjects(new GeoObjectList()); // nothing selected
-                ComposeModellingEntries(toSelect, sender.Frame.ActiveView, null);
-                cadFrame.ControlCenter.ShowPropertyPage("Modelling");
-            }
-            return; // do we need this at all? selection here happens with filter mouse messages, this makes things complicated
-
-        }
         #region CADability events
         private void ViewsChanged(IFrame theFrame)
         {
             cadFrame = theFrame;
-            selectAction = cadFrame.ActiveAction as SelectObjectsAction; // which should always be the case, and it is maybe new one
-            if (selectAction != null)
-            {
-                selectAction.FilterMouseMessagesEvent -= FilterSelectMouseMessages; // no problem, if it wasn't set
-                selectAction.FilterMouseMessagesEvent += FilterSelectMouseMessages;
-                selectAction.SelectedObjectListChangedEvent += SelectedObjectListChanged;
-            }
+            SelectAction.Install(cadFrame, this); // the SelectAction must be the bottom action, not CADability's SelectObjectsAction
             feedback.Attach(theFrame.ActiveView);
             if (modelligIsActive)
             {
@@ -386,6 +349,7 @@ namespace ShapeIt
         }
         private void ActionStarted(CADability.Actions.Action action)
         {
+            if (action is SelectAction) return; // the bottom action, set when a project is opened
             if (modelligIsActive && !isHotspotMoving)
             {
                 Select(); // selects this entry, which is the top entry for the page. By this, the current selected entry is beeing unselected and the display
@@ -406,6 +370,7 @@ namespace ShapeIt
         }
         private void ActionTerminated(CADability.Actions.Action action)
         {
+            if (action is SelectAction) return; // removed, because the project is closed
             if (modelligIsActive)
             {
                 cadFrame.ControlCenter.ShowPropertyPage("Modelling");
@@ -425,7 +390,7 @@ namespace ShapeIt
         private enum CursorPosition { EmptySpace, OverObject, OverSelectedObject, OverHotSpot }
         private CursorPosition GetCursorPosition(MouseEventArgs e, IView vw)
         {
-            int pickRadius = selectAction.Frame.GetIntSetting("Select.PickRadius", 5);
+            int pickRadius = cadFrame.GetIntSetting("Select.PickRadius", 5);
             PickArea pickArea = vw.Projection.GetPickSpace(new Rectangle(e.Location.X - pickRadius, e.Location.Y - pickRadius, pickRadius * 2, pickRadius * 2));
             foreach (IHotSpot hotspot in activeHotspots)
             {
@@ -450,12 +415,16 @@ namespace ShapeIt
             else return CursorPosition.EmptySpace;
         }
 
-        private void FilterSelectMouseMessages(SelectObjectsAction.MouseAction mouseAction, CADability.Substitutes.MouseEventArgs e, IView vw, ref bool handled)
+        /// <summary>
+        /// Handles the mouse input of the <see cref="SelectAction"/>: selecting objects by click or rectangle, dragging selected objects
+        /// and hotspots, and setting the cursor.
+        /// </summary>
+        internal void ProcessMouse(SelectAction.MouseAction mouseAction, CADability.Substitutes.MouseEventArgs e, IView vw)
         {
-            if (modelligIsActive && cadFrame.ControlCenter.GetPropertyPage("Modelling").IsOnTop())
+            if (modelligIsActive)
             {
                 CursorPosition cp = GetCursorPosition(e, vw);
-                if (mouseAction == SelectObjectsAction.MouseAction.MouseDown && e.Button == CADability.Substitutes.MouseButtons.Left)
+                if (mouseAction == SelectAction.MouseAction.MouseDown && e.Button == CADability.Substitutes.MouseButtons.Left)
                 {
                     downOnSelectedObjects = false;
                     isHotspotMoving = false;
@@ -472,7 +441,7 @@ namespace ShapeIt
                     }
                     mouseDownPosition = e.Location;
                 }
-                else if (mouseAction == SelectObjectsAction.MouseAction.MouseMove && e.Button == CADability.Substitutes.MouseButtons.Left)
+                else if (mouseAction == SelectAction.MouseAction.MouseMove && e.Button == CADability.Substitutes.MouseButtons.Left)
                 {
                     if (isDragging)
                     {
@@ -527,16 +496,15 @@ namespace ShapeIt
                         }
                     }
                 }
-                else if (mouseAction == SelectObjectsAction.MouseAction.MouseMove && e.Button == CADability.Substitutes.MouseButtons.None)
+                else if (mouseAction == SelectAction.MouseAction.MouseMove && e.Button == CADability.Substitutes.MouseButtons.None)
                 {
                     vw.SetCursor(GetCursor(e.Location, vw));
                 }
-                else if (mouseAction == SelectObjectsAction.MouseAction.MouseUp && e.Button == CADability.Substitutes.MouseButtons.Left)
+                else if (mouseAction == SelectAction.MouseAction.MouseUp && e.Button == CADability.Substitutes.MouseButtons.Left)
                 {
                     if (isMoving)
                     {
                         MoveSelectedObjects(e, vw, true);
-                        handled = true;
                         return;
                     }
                     PickArea pickArea;
@@ -557,7 +525,7 @@ namespace ShapeIt
                     }
                     else
                     {
-                        int pickRadius = selectAction.Frame.GetIntSetting("Select.PickRadius", 5);
+                        int pickRadius = cadFrame.GetIntSetting("Select.PickRadius", 5);
                         pickArea = vw.Projection.GetPickSpace(new Rectangle(e.Location.X - pickRadius, e.Location.Y - pickRadius, pickRadius * 2, pickRadius * 2));
                         multiple = false;
                         onlyInside = false;
@@ -566,11 +534,12 @@ namespace ShapeIt
                     // when only a single click (not dragging a selections rectangle) then we also want to show the parent objects (i.e. the solid)
                     // when the control key is pressed, we want to add or remove from the current selection
                     bool addOrRemove = (cadFrame.UIService.ModifierKeys & Keys.Control) == Keys.Control;
+                    // the user may have switched to another property page: the selection is shown on the modelling page
+                    if (!cadFrame.ControlCenter.GetPropertyPage("Modelling").IsOnTop()) cadFrame.ControlCenter.ShowPropertyPage("Modelling");
                     ComposeModellingEntries(objectsUnderCursor, vw, pickArea, !onlyInside, addOrRemove, singlePick: !multiple); // when should we use alsoParent==false?
                     IsOpen = true;
                     Refresh();
                 }
-                handled = true;
             }
         }
 
@@ -617,6 +586,14 @@ namespace ShapeIt
             }
         }
 
+        /// <summary>
+        /// The delete key in the view (see <see cref="SelectAction.OnDelete"/>): the same as the "Delete" command.
+        /// </summary>
+        internal bool OnDeleteKey()
+        {
+            return modelligIsActive && DeleteSelection();
+        }
+
         internal bool OnEscape()
         {
             // the following was commented out, because the shortcuts on the direct menu do the same jab
@@ -638,7 +615,7 @@ namespace ShapeIt
 
         #endregion
         #region PropertyEntry implementation
-        public override PropertyEntryType Flags => PropertyEntryType.Selectable | PropertyEntryType.GroupTitle | PropertyEntryType.Checkable | PropertyEntryType.HasSubEntries; // PropertyEntryType.ContextMenu | 
+        public override PropertyEntryType Flags => PropertyEntryType.Selectable | PropertyEntryType.GroupTitle | PropertyEntryType.HasSubEntries; // PropertyEntryType.ContextMenu | 
         public override IPropertyEntry[] SubItems => subEntries.ToArray();
         public override string Value
         {
@@ -646,16 +623,6 @@ namespace ShapeIt
             {
                 // Value == "0"(not checked), "1"(checked), "2" (indetermined or disabled)
                 return modelligIsActive ? "1" : "0";
-            }
-        }
-        public override void ButtonClicked(PropertyEntryButton button)
-        {
-            if (button == PropertyEntryButton.check)
-            {
-                modelligIsActive = !modelligIsActive;
-                propertyPage?.Refresh(this);
-                cadFrame.ActionStack.FindAction(typeof(SelectObjectsAction));
-                if (cadFrame.ActiveAction is SelectObjectsAction selectAction) selectAction.ShowSelectedObjects = !modelligIsActive;
             }
         }
         public override void Selected(IPropertyEntry previousSelected)
@@ -771,7 +738,7 @@ namespace ShapeIt
         }
         private string GetCursor(Point location, IView vw)
         {
-            int pickRadius = selectAction.Frame.GetIntSetting("Select.PickRadius", 5);
+            int pickRadius = cadFrame.GetIntSetting("Select.PickRadius", 5);
             PickArea pickArea = vw.Projection.GetPickSpace(new Rectangle(location.X - pickRadius, location.Y - pickRadius, pickRadius * 2, pickRadius * 2));
             foreach (IHotSpot hotspot in activeHotspots)
             {
@@ -2861,7 +2828,7 @@ namespace ShapeIt
                 }
             }
             DirectMenuEntry mhdist = new DirectMenuEntry("MenuId.Parametrics.DistanceTo");
-            // mhdist.Target = new ParametricsDistanceActionOld(edg, selectAction.Frame); 
+            // mhdist.Target = new ParametricsDistanceActionOld(edg, cadFrame); 
             // TODO!
             edgeMenus.Add(mhdist);
 
@@ -2905,9 +2872,9 @@ namespace ShapeIt
                     DirectMenuEntry rotateMenu = new DirectMenuEntry("MenuId.FaceAngle");
                     rotateMenu.ExecuteMenu = (frame) =>
                     {
-                        ParametricsAngleAction pa = new ParametricsAngleAction(edg.PrimaryFace, edg.SecondaryFace, rotationAxis1, fromHere1, toHere1, edg, selectAction.Frame);
+                        ParametricsAngleAction pa = new ParametricsAngleAction(edg.PrimaryFace, edg.SecondaryFace, rotationAxis1, fromHere1, toHere1, edg, cadFrame);
                         cadFrame.ControlCenter.ShowPropertyPage("Action");
-                        selectAction.Frame.SetAction(pa);
+                        cadFrame.SetAction(pa);
                         return true;
                     };
                     rotateMenu.IsSelected = (selected, frame) =>
@@ -2926,9 +2893,9 @@ namespace ShapeIt
                     DirectMenuEntry rotateMenu = new DirectMenuEntry("MenuId.FaceAngle");
                     rotateMenu.ExecuteMenu = (frame) =>
                     {
-                        ParametricsAngleAction pa = new ParametricsAngleAction(edg.SecondaryFace, edg.PrimaryFace, rotationAxis2, fromHere2, toHere2, edg, selectAction.Frame);
+                        ParametricsAngleAction pa = new ParametricsAngleAction(edg.SecondaryFace, edg.PrimaryFace, rotationAxis2, fromHere2, toHere2, edg, cadFrame);
                         cadFrame.ControlCenter.ShowPropertyPage("Action");
-                        selectAction.Frame.SetAction(pa);
+                        cadFrame.SetAction(pa);
                         return true;
                     };
                     rotateMenu.IsSelected = (selected, frame) =>
@@ -3127,7 +3094,7 @@ namespace ShapeIt
                     {
                         ParametricsOffsetAction po = new ParametricsOffsetAction(frontSide, backSide, cadFrame, fc, touchingPoint, thickness);
                         cadFrame.ControlCenter.ShowPropertyPage("Action");
-                        selectAction.Frame.SetAction(po);
+                        cadFrame.SetAction(po);
                         return true;
                     };
                     gauge.IsSelected = (selected, frame) =>
@@ -3202,7 +3169,7 @@ namespace ShapeIt
                         DirectMenuEntry faceDist = new DirectMenuEntry("MenuId.FaceDistance");
                         faceDist.ExecuteMenu = (frame) =>
                         {
-                            ParametricsDistanceAction pd = new ParametricsDistanceAction(capturedDistTo, capturedFaceI, capturedPoint2, capturedPoint1, touchingPoint, selectAction.Frame);
+                            ParametricsDistanceAction pd = new ParametricsDistanceAction(capturedDistTo, capturedFaceI, capturedPoint2, capturedPoint1, touchingPoint, cadFrame);
                             cadFrame.ControlCenter.ShowPropertyPage("Action");
                             frame.SetAction(pd);
                             return true;
@@ -3241,7 +3208,7 @@ namespace ShapeIt
                                     DirectMenuEntry rotateMenu = new DirectMenuEntry("MenuId.FaceAngle");
                                     rotateMenu.ExecuteMenu = (frame) =>
                                     {
-                                        ParametricsAngleAction pa = new ParametricsAngleAction(capturedFace, otherFace, rotationAxis, fromHere, toHere, edge, selectAction.Frame);
+                                        ParametricsAngleAction pa = new ParametricsAngleAction(capturedFace, otherFace, rotationAxis, fromHere, toHere, edge, cadFrame);
                                         cadFrame.ControlCenter.ShowPropertyPage("Action");
                                         frame.SetAction(pa);
                                         return true;
@@ -3421,7 +3388,7 @@ namespace ShapeIt
             copyFeature.ExecuteMenu = (menuId) =>
             {
                 Solid sldToCopy = Solid.MakeSolid(feature.Clone() as Shell);
-                selectAction.Frame.UIService.SetClipboardData(new GeoObjectList(sldToCopy), true);
+                cadFrame.UIService.SetClipboardData(new GeoObjectList(sldToCopy), true);
                 Clear();
                 return true;
             };
@@ -3453,8 +3420,10 @@ namespace ShapeIt
                 shell.AddFeature(name, featureFaces);
                 if (shell.Owner is Solid sld)
                 {
-                    selectAction.SetSelectedObject(sld);
-                    IPropertyEntry toEdit = selectAction.Frame.ControlCenter.FindItem(name);
+                    // show the solid with its properties, which contain the new feature name to be edited
+                    cadFrame.ControlCenter.ShowPropertyPage("Modelling");
+                    ComposeModellingEntries(new GeoObjectList(sld), cadFrame.ActiveView, null);
+                    IPropertyEntry toEdit = cadFrame.ControlCenter.FindItem(name);
                     if (toEdit != null)
                     {
 
@@ -3684,7 +3653,7 @@ namespace ShapeIt
                 DirectMenuEntry fr = new DirectMenuEntry("MenuId.Fillet.ChangeRadius");
                 fr.ExecuteMenu = (frame) =>
                 {
-                    ParametricsRadiusAction pr = new ParametricsRadiusAction(connectedFillets.ToArray(), selectAction.Frame, true, touchingPoint);
+                    ParametricsRadiusAction pr = new ParametricsRadiusAction(connectedFillets.ToArray(), cadFrame, true, touchingPoint);
                     cadFrame.ControlCenter.ShowPropertyPage("Action");
                     frame.SetAction(pr);
                     return true;
@@ -3707,7 +3676,7 @@ namespace ShapeIt
                         Shell sh = rf.Result();
                         if (sh != null)
                         {
-                            using (selectAction.Frame.Project.Undo.UndoFrame)
+                            using (cadFrame.Project.Undo.UndoFrame)
                             {
                                 sh.CopyAttributes(orgShell);
                                 IGeoObjectOwner owner = orgShell.Owner;
@@ -3748,7 +3717,7 @@ namespace ShapeIt
                     DirectMenuEntry mh = new DirectMenuEntry("MenuId.FeatureDiameter");
                     mh.ExecuteMenu = (frame) =>
                     {
-                        ParametricsRadiusAction pr = new ParametricsRadiusAction(lconnected.ToArray(), selectAction.Frame, false, touchingPoint);
+                        ParametricsRadiusAction pr = new ParametricsRadiusAction(lconnected.ToArray(), cadFrame, false, touchingPoint);
                         cadFrame.ControlCenter.ShowPropertyPage("Action");
                         frame.SetAction(pr);
                         return true;
@@ -4066,6 +4035,36 @@ namespace ShapeIt
                 case "MenuId.Object.Delete":
                     if (!modelligIsActive) return false;
                     DeleteSelection();
+                    return true;
+                case "MenuId.Edit.Cut":
+                    {   // only objects, which may be modified as a whole, can be cut
+                        GeoObjectList toCut = ResolveTargets().Modify;
+                        if (toCut.Count > 0)
+                        {
+                            cadFrame.UIService.SetClipboardData(toCut, true);
+                            using (cadFrame.Project.Undo.UndoFrame)
+                            {
+                                foreach (IGeoObject go in toCut)
+                                {
+                                    if (go.Owner is Model model) model.Remove(go);
+                                }
+                            }
+                            Clear();
+                        }
+                    }
+                    return true;
+                case "MenuId.Edit.SelectAll":
+                    {   // select all objects of the active model on the visible layers
+                        IView vw = cadFrame.ActiveView;
+                        HashSet<Layer>? visibleLayers = (vw is ModelView mv) ? new HashSet<Layer>(mv.GetVisibleLayers()) : null;
+                        GeoObjectList all = new GeoObjectList();
+                        foreach (IGeoObject go in vw.Model.AllObjects)
+                        {
+                            if (visibleLayers == null || go.Layer == null || visibleLayers.Contains(go.Layer)) all.Add(go);
+                        }
+                        if (all.Count > 0) ComposeModellingEntries(all, vw, null);
+                        else Clear();
+                    }
                     return true;
                 case "MenuId.Edit.Paste":
                     Clear();
@@ -4510,10 +4509,11 @@ namespace ShapeIt
                 case "MenuId.Same.Height":
                     CommandState.Enabled = modelligIsActive && ResolveTargets().Modify.Count > 1;
                     return true;
-                case "MenuId.Object.MakePath":
-                case "MenuId.Save.Symbol":
-                case "MenuId.SelectedObjects.ComposeAll":
-                    CommandState.Enabled = modelligIsActive && ResolveTargets().Modify.Count > 1;
+                case "MenuId.Edit.Cut":
+                    CommandState.Enabled = modelligIsActive && ResolveTargets().Modify.Count > 0;
+                    return true;
+                case "MenuId.Edit.SelectAll":
+                    CommandState.Enabled = modelligIsActive;
                     return true;
                 case "MenuId.Space.Down":
                 case "MenuId.Space.Across":

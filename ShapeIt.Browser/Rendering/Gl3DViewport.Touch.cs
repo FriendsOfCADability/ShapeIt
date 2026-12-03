@@ -45,8 +45,8 @@ namespace ShapeIt.Browser
         /// SelectedObjects list is always empty in modelling mode, so we can't key off it.</summary>
         public Func<bool>? ModellingHasSelection;
 
-        // A non-Select action (e.g. extrude) is running and wants the pointer input itself.
-        private bool IsActionRunning() => Frame?.ActiveAction is { } a && a is not CADability.Actions.SelectObjectsAction;
+        // An action other than ShapeIt's SelectAction (the bottom action, e.g. extrude) is running and wants the pointer input itself.
+        private bool IsActionRunning() => Frame?.ActiveAction is { } a && a is not ShapeIt.SelectAction;
         private readonly Dictionary<int, global::Avalonia.Point> _touch = new();
         private global::Avalonia.Point _touchStart;
         private int _firstTouchId = -1;
@@ -339,27 +339,6 @@ namespace ShapeIt.Browser
                 {
                     try { Settings.GlobalSettings.SetValue("Select.PickRadius", oldRadius); } catch { }
                 }
-                // Last resort for the NORMAL select mode only (modelling taps are fully handled
-                // above): if the precise pick selected nothing, select the nearest whole object
-                // within a finger radius (e.g. a thin wireframe sketch). Never during a running
-                // action, and never when the modelling page holds a selection.
-                try
-                {
-                    bool normalEmpty = (Frame?.SelectedObjects?.Count ?? 0) == 0;
-                    bool modellingHit = ModellingHasSelection?.Invoke() ?? false;
-                    if (normalEmpty && !modellingHit && !IsActionRunning() && _view != null)
-                    {
-                        int ex = (int)_touchStart.X, ey = (int)_touchStart.Y;
-                        var anyLayer = new System.Collections.Generic.HashSet<CADability.Attribute.Layer>(System.Array.Empty<CADability.Attribute.Layer>());
-                        foreach (int rad in new[] { 25, 50 })
-                        {
-                            var pa = _view.Projection.GetPickSpace(new Rectangle(ex - rad, ey - rad, rad * 2, rad * 2));
-                            var near = _view.Model.GetObjectsFromRect(pa, anyLayer, PickMode.single, Frame?.Project?.FilterList);
-                            if (near != null && near.Count > 0) { Frame!.SelectedObjects = near; break; }
-                        }
-                    }
-                }
-                catch { /* best-effort fallback */ }
             }
             _touchState = TouchState.Suppressed;
             TracePick("TAP", _touchStart);
