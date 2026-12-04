@@ -218,8 +218,8 @@
     },
     {
       "Name": "HollowBug1",
-      "Status": "KnownFail",
-      "Comment": "added on 2026-12-04: Shell.MakeHollow with wall thickness 1.2, the two faces of Operand1 with the style Operand2 stay open. Returns no shell at all"
+      "Status": "Ok",
+      "Comment": "added on 2026-12-04: Shell.MakeHollow with wall thickness 1.2, the two faces of Operand1 with the style Operand2 stay open. Returned no shell at all until 2026-12-04: PushPull got reversed 2d curves on the cones (the ProjectedCurve of a plane/cone intersection shared its 3d curve with the DualSurfaceCurve, so reversing it undid itself), and the offset turned the arcs of the cones into BSpline2D, whose 3d curves were up to 0.05 off the surface"
     }
   ]
 }
