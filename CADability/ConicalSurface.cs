@@ -1324,6 +1324,9 @@ namespace CADability.GeoObject
             // the negative nappe "outward" points the other way round the axis, hence the sign.
             double oa2 = OpeningAngle / 2.0;
             double signedOffset = OnPositiveNappe ? offset : -offset;
+            // a left-handed system turns the normal around (like in CylindricalSurface.GetOffsetSurface): the
+            // surface then points towards the axis, and "outward" means moving the apex the other way
+            if (toUnit.Determinant < 0) signedOffset = -signedOffset;
             // sin(oa2) = signedOffset/l
             double l = signedOffset / Math.Sin(oa2);
             GeoPoint apex = Location - l * ZAxis.Normalized;
