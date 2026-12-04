@@ -215,6 +215,11 @@
       "Name": "SplitBug3",
       "Status": "Ok",
       "Comment": "split of a solid with 7 planar faces by a single wavy NURBS face. Returned no part until 2026-11-12: the marching (Surfaces.GetIntersectionCurves) found only one of the two intersection curves of the NURBS face with the bottom plane, because PositionOf jumped to another part of the surface and both branches of the second curve died there (fixed in 02741595)"
+    },
+    {
+      "Name": "HollowBug1",
+      "Status": "KnownFail",
+      "Comment": "added on 2026-12-04: Shell.MakeHollow with wall thickness 1.2, the two faces of Operand1 with the style Operand2 stay open. Returns no shell at all"
     }
   ]
 }

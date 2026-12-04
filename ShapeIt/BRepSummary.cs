@@ -48,6 +48,8 @@ namespace ShapeIt
             if (!double.IsNaN(testCase.Parameter)) summary.Add("case.parameter", testCase.Parameter);
             if (!double.IsNaN(testCase.SecondaryParameter)) summary.Add("case.parameter2", testCase.SecondaryParameter);
             summary.Add("case.markedEdges", testCase.MarkedEdges.Count);
+            // only for MakeHollow, so that the baselines of all other cases stay as they are
+            if (testCase.Operation == BRepOperationKind.MakeHollow) summary.Add("case.openFaces", testCase.OpenFaces.Count);
             for (int i = 0; i < testCase.Operands.Count; i++)
                 ShellMetrics.Describe(summary, $"in{i}.", testCase.Operands[i]);
             if (testCase.ExpectedResult != null) ShellMetrics.Describe(summary, "exp.", testCase.ExpectedResult);
