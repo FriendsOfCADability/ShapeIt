@@ -633,22 +633,6 @@ namespace ShapeIt
         }
 
         /// <summary>
-        /// Filter the escape key for the modelling property page
-        /// </summary>
-        /// <param name="msg"></param>
-        /// <param name="keyData"></param>
-        /// <returns></returns>
-        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
-        {
-            Keys nmKeyData = (Keys)((int)keyData & 0x0FFFF);
-            CADability.Substitutes.KeyEventArgs e = new CADability.Substitutes.KeyEventArgs((CADability.Substitutes.Keys)keyData);
-            if (nmKeyData == Keys.Escape)
-            {
-                if (modellingPropertyEntries.OnEscape()) return true;
-            }
-            return base.ProcessCmdKey(ref msg, keyData);
-        }
-        /// <summary>
         /// Called when CADability is idle. We use it to save the current project data to a temp file in case of a crash
         /// </summary>
         /// <param name="sender"></param>
