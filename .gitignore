@@ -355,6 +355,7 @@ CADability.Forms/log.txt
 /ShapeIt/ReadMe-Upload.txt
 # Debug-Argumente des jeweiligen Entwicklers, mit absoluten Pfaden
 /ShapeIt/Properties/launchSettings.json
+/ShapeIt.Avalonia/Properties/launchSettings.json
 /index.html
 
 # Claude Code: persoenliche Einstellungen, nicht teilen
