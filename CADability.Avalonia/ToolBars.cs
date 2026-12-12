@@ -46,6 +46,8 @@ namespace CADability.Avalonia
 
         // One updater per button; called from UpdateCommandState (driven by an idle timer).
         private readonly List<Action> stateUpdaters = new();
+        // Incremented whenever stateUpdaters is rebuilt, so UpdateCommandState can notice it.
+        private int rebuildGeneration;
 
         // ── Phase 2 layout state ────────────────────────────────────────────────
         // The panel that hosts the toolbars; current display order; hidden set.
@@ -133,6 +135,7 @@ namespace CADability.Avalonia
         private void RebuildBars()
         {
             stateUpdaters.Clear();
+            rebuildGeneration++;
             bars.Clear();
             foreach (var name in ToolBarNames)
                 bars[name] = BuildToolBar(name);
@@ -219,8 +222,17 @@ namespace CADability.Avalonia
         /// <summary>Refreshes Enabled/Checked of every button. Call from an idle timer.</summary>
         public void UpdateCommandState()
         {
-            foreach (var update in stateUpdaters)
+            // An updater may indirectly rebuild the toolbars (e.g. OnUpdateCommand triggers
+            // TemplatesChanged -> SetDynamicToolBar -> RebuildBars), which replaces the list
+            // while we enumerate it. Iterate over a snapshot and stop once the list was rebuilt:
+            // the remaining updaters belong to discarded buttons, the next tick handles the new ones.
+            var snapshot = stateUpdaters.ToArray();
+            int generation = rebuildGeneration;
+            foreach (var update in snapshot)
+            {
                 update();
+                if (generation != rebuildGeneration) break;
+            }
         }
 
         // ── Toolbar / button construction ──────────────────────────────────────

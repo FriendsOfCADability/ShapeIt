@@ -15,7 +15,7 @@ namespace CADability.Avalonia
     /// Avalonia port of PaintToOpenGLModern.
     /// Context management is handled by Avalonia (IGlContext / OpenGlControlBase);
     /// WGL and System.Drawing are not used.
-    /// Text rendering is stubbed out pending a cross-platform glyph implementation.
+    /// Text is rendered as screen-space glyph billboards rasterized with SkiaSharp.
     /// </summary>
     public class PaintToOpenGL : IPaintTo3D
     {
@@ -538,17 +538,159 @@ namespace CADability.Avalonia
         void IPaintTo3D.Point2D(int x, int y) { }
 
         // ─────────────────────────────────────────────────────────────────
-        //  Text (stubbed – cross-platform glyph rendering not yet implemented)
+        //  Text: screen-space billboards (e.g. the x/y/z labels of the
+        //  coordinate cross). Each character is rasterized once with
+        //  SkiaSharp into a CharTexSize² texture and drawn as a fixed-size,
+        //  screen-aligned quad at the projected anchor point. lineDirection
+        //  and glyphDirection are ignored, like in the WinForms version.
         // ─────────────────────────────────────────────────────────────────
 
-        void IPaintTo3D.PrepareText(string fontName, string textString, object fontStyle) { }
+        void IPaintTo3D.PrepareText(string fontName, string textString, object fontStyle)
+        {
+            if (_textShader == null || _isBitmap) return;
+            int fs = FontStyleToInt(fontStyle);
+            foreach (char c in textString)
+                EnsureCharTexture(fontName, fs, c);
+        }
 
         void IPaintTo3D.Text(GeoVector lineDirection, GeoVector glyphDirection,
                               GeoPoint location, string fontName, string textString,
                               object fontStyle,
                               CADability.GeoObject.Text.AlignMode alignment,
                               CADability.GeoObject.Text.LineAlignMode lineAlignment)
-        { }
+        {
+            if (_textShader == null || _isBitmap || string.IsNullOrEmpty(textString)) return;
+            // Text is always rendered directly; skip when building a display list
+            if (_recordingList != null) return;
+            if (_width <= 0 || _height <= 0) return;
+
+            int fs = FontStyleToInt(fontStyle);
+            foreach (char c in textString)
+                EnsureCharTexture(fontName, fs, c);
+
+            // Project the world anchor into NDC
+            var mvp = _model * _view * _projection;
+            var clip = Vector4.Transform(
+                new Vector4((float)location.x, (float)location.y, (float)location.z, 1f), mvp);
+            if (clip.W <= 0f) return;
+            float ndcX = clip.X / clip.W;
+            float ndcY = clip.Y / clip.W;
+
+            // Glyph half-extents in NDC (CharTexSize pixels on screen)
+            float halfW = CharTexSize / (float)_width;
+            float halfH = CharTexSize / (float)_height;
+
+            // Centre of the first character, based on the horizontal alignment
+            float cx = lineAlignment switch
+            {
+                CADability.GeoObject.Text.LineAlignMode.Center => ndcX - (textString.Length - 1) * halfW,
+                CADability.GeoObject.Text.LineAlignMode.Right => ndcX - (2 * textString.Length - 1) * halfW,
+                _ => ndcX + halfW   // Left: left edge at ndcX
+            };
+
+            // Glyph centre Y, based on the vertical alignment.
+            // The glyph is pre-centred vertically in its texture, so Center needs no offset.
+            float cy = alignment switch
+            {
+                CADability.GeoObject.Text.AlignMode.Top => ndcY - halfH,
+                CADability.GeoObject.Text.AlignMode.Bottom => ndcY + halfH,
+                _ => ndcY
+            };
+
+            _textShader.Use();
+            _textShader.SetVec4("uColor", ColorToVec4(_currentColor));
+            _gl.ActiveTexture(TextureUnit.Texture0);
+            _textShader.SetInt("uTexture", 0);
+
+            _gl.Enable(EnableCap.Blend);
+            _gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+            _gl.BindVertexArray(_textVao);
+            _gl.BindBuffer(BufferTargetARB.ArrayBuffer, _textVbo);
+
+            float[] verts = new float[16];
+            foreach (char c in textString)
+            {
+                if (!_charTextures.TryGetValue((fontName, fs, c), out uint tex)) { cx += 2 * halfW; continue; }
+                _gl.BindTexture(TextureTarget.Texture2D, tex);
+
+                // Triangle strip: top-left, bottom-left, top-right, bottom-right.
+                // The bitmap's row 0 is its top row and lands at V=0, so V=0 is at the top of the quad.
+                verts[0] = cx - halfW; verts[1] = cy + halfH; verts[2] = 0f; verts[3] = 0f;
+                verts[4] = cx - halfW; verts[5] = cy - halfH; verts[6] = 0f; verts[7] = 1f;
+                verts[8] = cx + halfW; verts[9] = cy + halfH; verts[10] = 1f; verts[11] = 0f;
+                verts[12] = cx + halfW; verts[13] = cy - halfH; verts[14] = 1f; verts[15] = 1f;
+                unsafe
+                {
+                    fixed (float* ptr = verts)
+                        _gl.BufferSubData(BufferTargetARB.ArrayBuffer, (nint)0,
+                                          (nuint)(verts.Length * sizeof(float)), ptr);
+                }
+                _gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
+                cx += 2 * halfW;
+            }
+
+            _gl.BindTexture(TextureTarget.Texture2D, 0);
+            _gl.BindVertexArray(0);
+            _gl.BindBuffer(BufferTargetARB.ArrayBuffer, 0);
+        }
+
+        private static int FontStyleToInt(object fontStyle)
+            => fontStyle is Enum e ? Convert.ToInt32(e) : 0;
+
+        /// <summary>
+        /// Returns the texture of a single character, rasterizing it with SkiaSharp on first use
+        /// (white glyph on transparent background, centred like System.Drawing's StringFormat.Center).
+        /// </summary>
+        private uint EnsureCharTexture(string fontName, int fontStyle, char c)
+        {
+            var key = (fontName, fontStyle, c);
+            if (_charTextures.TryGetValue(key, out uint existing)) return existing;
+
+            const int sz = CharTexSize;
+            var info = new SkiaSharp.SKImageInfo(sz, sz, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
+            using var bmp = new SkiaSharp.SKBitmap(info);
+            using (var canvas = new SkiaSharp.SKCanvas(bmp))
+            {
+                canvas.Clear(SkiaSharp.SKColors.Transparent);
+                // FontStyle bits as in System.Drawing: 1 = bold, 2 = italic
+                bool bold = (fontStyle & 1) != 0, italic = (fontStyle & 2) != 0;
+                using var typeface = SkiaSharp.SKTypeface.FromFamilyName(fontName,
+                    bold ? SkiaSharp.SKFontStyleWeight.Bold : SkiaSharp.SKFontStyleWeight.Normal,
+                    SkiaSharp.SKFontStyleWidth.Normal,
+                    italic ? SkiaSharp.SKFontStyleSlant.Italic : SkiaSharp.SKFontStyleSlant.Upright)
+                    ?? SkiaSharp.SKTypeface.Default;
+                // Font size fills ~80% of the bitmap height for good legibility
+                using var paint = new SkiaSharp.SKPaint
+                {
+                    Typeface = typeface,
+                    TextSize = sz * 0.8f,
+                    Color = SkiaSharp.SKColors.White,
+                    IsAntialias = true
+                };
+                string s = c.ToString();
+                float w = paint.MeasureText(s);
+                var m = paint.FontMetrics; // Ascent is negative (above the baseline)
+                float x = (sz - w) / 2f;
+                float baseline = (sz - (m.Descent - m.Ascent)) / 2f - m.Ascent;
+                canvas.DrawText(s, x, baseline, paint);
+            }
+
+            uint tex = _gl.GenTexture();
+            _gl.BindTexture(TextureTarget.Texture2D, tex);
+            _gl.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
+            _gl.TexImage2D<byte>(TextureTarget.Texture2D, 0, InternalFormat.Rgba,
+                                 (uint)sz, (uint)sz, 0,
+                                 Silk.NET.OpenGL.PixelFormat.Rgba, PixelType.UnsignedByte,
+                                 (ReadOnlySpan<byte>)bmp.GetPixelSpan());
+            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+            _gl.BindTexture(TextureTarget.Texture2D, 0);
+
+            _charTextures[key] = tex;
+            return tex;
+        }
 
         // ─────────────────────────────────────────────────────────────────
         //  Misc stubs
