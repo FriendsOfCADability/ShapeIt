@@ -712,49 +712,9 @@ namespace ShapeIt
         #endregion
         private GeoObjectList GetObjectsUnderCursor(Point mousePoint, IView vw, PickArea pickArea, bool multiple, bool onlyInside)
         {
-            GeoObjectList objectsUnderCursor = new GeoObjectList();
             IEnumerable<Layer> visiblaLayers = new List<Layer>();
             if (vw is ModelView mv) visiblaLayers = mv.GetVisibleLayers();
-            HashSet<IGeoObject> objects = new HashSet<IGeoObject>();
-            PickMode pm = multiple ? PickMode.onlyEdges : PickMode.singleEdge; // first edges, they should have a higher priority in resourceIdOfEntryToSelect (see below)
-            GeoObjectList edges = vw.Model.GetObjectsFromRect(pickArea, new HashSet<Layer>(visiblaLayers), pm, null); // returns all edges under the cursor
-            pm = multiple ? PickMode.children : PickMode.singleChild;
-            GeoObjectList facesAndCurves = vw.Model.GetObjectsFromRect(pickArea, new HashSet<Layer>(visiblaLayers), pm, null); // returns all the faces curves or text objects under the cursor
-            // now an edge may be behind a face. In this case we don't want to select this edge, except when multiple picking is on, i.e. a rectangle selection
-            if (multiple)
-            {
-                objects.UnionWith(facesAndCurves);
-                objects.UnionWith(edges);
-            }
-            else
-            {
-                double zMin = double.MaxValue;
-                double delta = 1e-2 / pickArea.ToUnitBox.Determinant; // the accepted offset when an edge is not behind a face
-                foreach (IGeoObject go in facesAndCurves)
-                {
-                    double z = go.Position(pickArea.FrontCenter, pickArea.Direction, pickArea.ToUnitBox.Determinant * 0.01);
-                    if (z < zMin) zMin = z;
-                }
-                foreach (IGeoObject go in edges)
-                {
-                    double z = go.Position(pickArea.FrontCenter, pickArea.Direction, pickArea.ToUnitBox.Determinant * 0.01);
-                    if (z < zMin + delta) objects.Add(go); // only add those edges which are in front of the faces
-                }
-                foreach (IGeoObject go in facesAndCurves)
-                {
-                    if (go is Face) objects.Add(go); // the face which was hit is already checked in its z position and cannot be hidden by an edge
-                    else
-                    {
-                        double z = go.Position(pickArea.FrontCenter, pickArea.Direction, pickArea.ToUnitBox.Determinant * 0.01);
-                        if (z < zMin + delta) objects.Add(go);
-                    }
-                }
-            }
-            if (onlyInside)
-            {
-                objects = new HashSet<IGeoObject>(objects.Where(go => go.HitTest(pickArea, true)));
-            }
-            return new GeoObjectList(objects);
+            return PickDepthFilter.ObjectsUnderCursor(vw.Model, pickArea, new HashSet<Layer>(visiblaLayers), multiple, onlyInside);
         }
         private string GetCursor(Point location, IView vw)
         {

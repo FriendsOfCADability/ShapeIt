@@ -2647,7 +2647,7 @@ namespace ShapeIt
         {
             Projection.PickArea? pickArea = selectionSource?.LastClickPickArea;
             if (pickArea == null) return;
-            double precision = pickArea.ToUnitBox.Determinant * 0.01; // as used by ModellingPropertyEntries
+            double precision = PickDepthFilter.PositionPrecision((FrameImpl.MainFrame?.Project ?? project).GetActiveModel()); // as used by ModellingPropertyEntries
             // only what the click selected and what is still selected (a Ctrl+click may have deselected it)
             HashSet<IGeoObject> selected = new HashSet<IGeoObject>(selectionSource!.CurrentSelection);
             List<IGeoObject> clicked = selectionSource.LastClickObjects.Where(selected.Contains).ToList();
