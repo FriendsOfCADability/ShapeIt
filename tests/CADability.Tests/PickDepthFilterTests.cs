@@ -69,6 +69,41 @@ namespace CADability.Tests
             Assert.IsTrue(picked.Contains(line), "the line in front of the box should be picked");
         }
 
+        /// <summary>
+        /// A helix with radius 5 around the z-axis, from z = <paramref name="z0"/> to z0 + 4 (two turns with pitch 2).
+        /// Helical curves have no own Position and use the tetrahedron hull of <see cref="GeneralCurve"/>.
+        /// </summary>
+        private static HelicalCurve Helix(double z0)
+        {
+            return HelicalCurve.FromAxisStartPoint(new GeoPoint(0, 0, z0), GeoVector.ZAxis, new GeoPoint(5, 0, z0), 2.0, 2.0);
+        }
+
+        [TestMethod]
+        public void HelixPosition_IsDepthAlongTheBeam()
+        {
+            HelicalCurve helix = Helix(0.0);
+            // looking down at (5, 0): the closest point of the helix is the top end at z = 4
+            double fromAbove = (helix as IGeoObject).Position(new GeoPoint(5, 0, 100), -GeoVector.ZAxis, 1e-3);
+            Assert.AreEqual(96.0, fromAbove, 1e-2);
+            // looking up at (5, 0): the closest point of the helix is the start point at z = 0
+            double fromBelow = (helix as IGeoObject).Position(new GeoPoint(5, 0, -100), GeoVector.ZAxis, 1e-3);
+            Assert.AreEqual(100.0, fromBelow, 1e-2);
+        }
+
+        [TestMethod]
+        [DataRow(200.0)]
+        [DataRow(1000.0)]
+        public void HelixBehindSolid_IsNotPicked(double viewWidth)
+        {
+            Model model = new Model();
+            model.Add(Make3D.MakeBox(new GeoPoint(-10, -10, 0), 20 * GeoVector.XAxis, 20 * GeoVector.YAxis, 20 * GeoVector.ZAxis));
+            HelicalCurve helix = Helix(-60.0);
+            model.Add(helix);
+            GeoObjectList picked = ClickFromAbove(model, viewWidth, 5.0);
+            Assert.IsTrue(picked.OfType<Face>().Any(), "the top face of the box should be picked");
+            Assert.IsFalse(picked.Contains(helix), "the helix hidden behind the box must not be picked");
+        }
+
         [TestMethod]
         [DataRow(200.0)]
         [DataRow(1000.0)]
