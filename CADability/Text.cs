@@ -335,7 +335,7 @@ namespace CADability.GeoObject
             switch (menuId)
             {
                 case "MenuId.Outline":
-                    if (Frame.ActiveAction is SelectObjectsAction)
+                    if (Frame.ActiveAction is ISelectionAction)
                     {
                         using (Frame.Project.Undo.UndoFrame)
                         {
@@ -347,7 +347,7 @@ namespace CADability.GeoObject
                                 addTo.Add(t);
                             }
                             addTo.Remove(text);
-                            SelectObjectsAction soa = Frame.ActiveAction as SelectObjectsAction;
+                            ISelectionAction soa = Frame.ActiveAction as ISelectionAction;
                             soa.SetSelectedObjects(list); // alle Teilobjekte markieren
                         }
                     }

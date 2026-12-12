@@ -77,7 +77,7 @@ namespace CADability.UserInterface
             switch (menuId)
             {
                 case "MenuId.Explode":
-                    if (Frame.ActiveAction is SelectObjectsAction)
+                    if (Frame.ActiveAction is ISelectionAction)
                     {
                         using (Frame.Project.Undo.UndoFrame)
                         {
@@ -87,7 +87,7 @@ namespace CADability.UserInterface
                             foreach (var t in toSelect)
 	                            addTo.Add(t);
                             
-                            SelectObjectsAction soa = Frame.ActiveAction as SelectObjectsAction;
+                            ISelectionAction soa = Frame.ActiveAction as ISelectionAction;
                             soa.SetSelectedObjects(toSelect); // alle Teilobjekte markieren
                         }
                     }

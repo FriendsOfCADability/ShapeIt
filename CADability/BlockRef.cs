@@ -126,7 +126,7 @@ namespace CADability.GeoObject
             switch (menuId)
             {
                 case "MenuId.Explode":
-                    if (frame.ActiveAction is SelectObjectsAction soa)
+                    if (frame.ActiveAction is ISelectionAction soa)
                     {
                         using (frame.Project.Undo.UndoFrame)
                         {

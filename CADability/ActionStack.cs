@@ -209,6 +209,18 @@ namespace CADability
                 else return null;
             }
         }
+        /// <summary>
+        /// Returns the topmost action on the stack, which implements <see cref="ISelectionAction"/> (usually the bottom action),
+        /// or null, if there is none.
+        /// </summary>
+        public ISelectionAction FindSelectionAction()
+        {
+            foreach (object action in Actions.ToArray()) // top of stack first
+            {
+                if (action is ISelectionAction selectionAction) return selectionAction;
+            }
+            return null;
+        }
         public Action FindAction(Type typeOfAction)
         {
             // der Stack in ein Array liefert top of stack als erstes Element

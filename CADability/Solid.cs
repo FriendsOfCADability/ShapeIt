@@ -117,7 +117,7 @@ namespace CADability.GeoObject
             switch (MenuId)
             {
                 case "MenuId.Explode":
-                    if (Frame.ActiveAction is SelectObjectsAction)
+                    if (Frame.ActiveAction is ISelectionAction)
                     {
                         using (Frame.Project.Undo.UndoFrame)
                         {
@@ -129,7 +129,7 @@ namespace CADability.GeoObject
                             {
                                 addTo.Add(toSelect[i]);
                             }
-                            SelectObjectsAction soa = Frame.ActiveAction as SelectObjectsAction;
+                            ISelectionAction soa = Frame.ActiveAction as ISelectionAction;
                             soa.SetSelectedObjects(toSelect); // alle Teilobjekte markieren
                         }
                     }
@@ -1247,12 +1247,12 @@ namespace CADability.GeoObject
             MenuWithHandler mhsel = new MenuWithHandler();
             mhsel.ID = "MenuId.Selection.Set";
             mhsel.Text = StringTable.GetString("MenuId.Selection.Set", StringTable.Category.label);
-            mhsel.Target = new SetSelection(this, frame.ActiveAction as SelectObjectsAction);
+            mhsel.Target = new SetSelection(this, frame.ActiveAction as ISelectionAction);
             res.Add(mhsel);
             MenuWithHandler mhadd = new MenuWithHandler();
             mhadd.ID = "MenuId.Selection.Add";
             mhadd.Text = StringTable.GetString("MenuId.Selection.Add", StringTable.Category.label);
-            mhadd.Target = new SetSelection(this, frame.ActiveAction as SelectObjectsAction);
+            mhadd.Target = new SetSelection(this, frame.ActiveAction as ISelectionAction);
             res.Add(mhadd);
             MenuWithHandler mhremove = new MenuWithHandler();
             mhremove.ID = "MenuId.Remove";

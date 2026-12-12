@@ -4509,6 +4509,21 @@ namespace ShapeIt
         }
 
         /// <summary>
+        /// Replaces the selection by <paramref name="objects"/>, as if the user had selected them with the mouse.
+        /// Used by CADability through <see cref="CADability.Actions.ISelectionAction"/>, e.g. to select the parts of an exploded path.
+        /// </summary>
+        internal void SetSelection(GeoObjectList? objects)
+        {
+            if (objects == null || objects.Count == 0) Clear();
+            else ComposeModellingEntries(objects, cadFrame.ActiveView, null);
+        }
+
+        /// <summary>
+        /// Clears the selection, see <see cref="SetSelection"/>.
+        /// </summary>
+        internal void ClearSelection() => Clear();
+
+        /// <summary>
         /// The objects which general modifications apply to: declared by the focused entry of this property page
         /// or by the next of its parent entries, which declares targets (see <see cref="SelectEntry.Targets"/>).
         /// When no entry declares targets, all selected objects are the targets, if they all reside directly in the model.

@@ -443,7 +443,7 @@ namespace CADability.UserInterface
                     Frame.SetAction(new ConstrSplitCurve(circle));
                     return true;
                 case "MenuId.Approximate":
-                    if (Frame.ActiveAction is SelectObjectsAction && (Frame.GetIntSetting("Approximate.Mode", 0) == 0))
+                    if (Frame.ActiveAction is ISelectionAction && (Frame.GetIntSetting("Approximate.Mode", 0) == 0))
                     {
                         Curves.Approximate(Frame, circle);
                     }
@@ -465,7 +465,7 @@ namespace CADability.UserInterface
                 case "MenuId.CurveSplit":
                     return true;
                 case "MenuId.Approximate":
-                    CommandState.Enabled = (Frame.ActiveAction is SelectObjectsAction) && (Frame.GetIntSetting("Approximate.Mode", 0) == 0);
+                    CommandState.Enabled = (Frame.ActiveAction is ISelectionAction) && (Frame.GetIntSetting("Approximate.Mode", 0) == 0);
                     return true;
             }
             return false;

@@ -1,4 +1,5 @@
 ﻿using CADability;
+using CADability.GeoObject;
 using CADability.Substitutes;
 
 namespace ShapeIt
@@ -14,7 +15,7 @@ namespace ShapeIt
     /// <see cref="ModellingPropertyEntries"/> sets this action in its ProjectOpenedEvent handler (where the stack is empty), so CADability
     /// doesn't create its own select action. At startup the project already exists, there the select action of CADability is replaced.
     /// </remarks>
-    internal class SelectAction : CADability.Actions.Action
+    internal class SelectAction : CADability.Actions.Action, CADability.Actions.ISelectionAction
     {
         /// <summary>
         /// The kind of mouse message forwarded to <see cref="ModellingPropertyEntries"/>.
@@ -74,6 +75,28 @@ namespace ShapeIt
         {
             return modelling.OnDeleteKey();
         }
+
+        // ISelectionAction: CADability tests for this interface instead of its SelectObjectsAction, e.g. when an object
+        // is exploded via its context menu and the resulting parts are to be selected.
+
+        /// <summary>
+        /// The objects which general modifications apply to (see <see cref="ModellingPropertyEntries.SelectedObjects"/>).
+        /// </summary>
+        public GeoObjectList GetSelectedObjects() => modelling.SelectedObjects;
+        public void SetSelectedObjects(GeoObjectList selObj) => modelling.SetSelection(selObj);
+        public void AddSelectedObject(IGeoObject selObj)
+        {
+            GeoObjectList newSelection = new GeoObjectList(modelling.CurrentSelection);
+            if (!newSelection.Contains(selObj)) newSelection.Add(selObj);
+            modelling.SetSelection(newSelection);
+        }
+        public void RemoveSelectedObject(IGeoObject toDeselect)
+        {
+            GeoObjectList newSelection = new GeoObjectList(modelling.CurrentSelection);
+            newSelection.Remove(toDeselect);
+            modelling.SetSelection(newSelection);
+        }
+        public void ClearSelectedObjects() => modelling.ClearSelection();
 
         /// <summary>
         /// Makes sure, that a <see cref="SelectAction"/> is the bottom action of the action stack of <paramref name="frame"/>:

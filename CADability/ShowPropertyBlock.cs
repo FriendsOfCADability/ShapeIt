@@ -105,9 +105,9 @@ namespace CADability.UserInterface
 			switch (menuId)
 			{
 				case "MenuId.Explode":
-					if (Frame.ActiveAction is SelectObjectsAction)
+					if (Frame.ActiveAction is ISelectionAction)
 					{
-						SelectObjectsAction soa = Frame.ActiveAction as SelectObjectsAction;
+						ISelectionAction soa = Frame.ActiveAction as ISelectionAction;
 						soa.SetSelectedObjects(new GeoObjectList());
 						//Application.DoEvents();
 						using (Frame.Project.Undo.UndoFrame)

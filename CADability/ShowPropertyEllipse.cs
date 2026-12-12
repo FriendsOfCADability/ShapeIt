@@ -629,7 +629,7 @@ namespace CADability.UserInterface
                     Frame.SetAction(new ConstrSplitCurve(ellipse));
                     return true;
                 case "MenuId.Approximate":
-                    if (Frame.ActiveAction is SelectObjectsAction)
+                    if (Frame.ActiveAction is ISelectionAction)
                     {
                         Curves.Approximate(Frame, ellipse);
                     }
@@ -651,7 +651,7 @@ namespace CADability.UserInterface
                 case "MenuId.CurveSplit":
                     return true;
                 case "MenuId.Ellipse.ToLines":
-                    commandState.Enabled = (Frame.ActiveAction is SelectObjectsAction);
+                    commandState.Enabled = (Frame.ActiveAction is ISelectionAction);
                     return true;
             }
             return false;

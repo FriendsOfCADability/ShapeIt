@@ -270,13 +270,13 @@ namespace CADability.UserInterface
 					Frame.SetAction(new ConstrSplitCurve(path));
 					return true;
 				case "MenuId.Approximate":
-					if (Frame.ActiveAction is SelectObjectsAction)
+					if (Frame.ActiveAction is ISelectionAction)
 					{
 						Curves.Approximate(Frame, path);
 					}
 					return true;
 				case "MenuId.Explode":
-					if (Frame.ActiveAction is SelectObjectsAction)
+					if (Frame.ActiveAction is ISelectionAction)
 					{
 						using (Frame.Project.Undo.UndoFrame)
 						{
@@ -293,7 +293,7 @@ namespace CADability.UserInterface
 							{
 								addTo.Add(toSelect[i]);
 							}
-							SelectObjectsAction soa = Frame.ActiveAction as SelectObjectsAction;
+							ISelectionAction soa = Frame.ActiveAction as ISelectionAction;
 							soa.SetSelectedObjects(toSelect); // alle Teilobjekte markieren
 						}
 					}
@@ -322,8 +322,8 @@ namespace CADability.UserInterface
 									addTo.Remove(path);
 									if (red[0].MakeGeoObject(pln) is Path redpath)
 									{
-										SelectObjectsAction soa = Frame.ActiveAction as SelectObjectsAction;
-										soa.SetSelectedObjects(new GeoObjectList(redpath));
+										ISelectionAction soa = Frame.ActiveAction as ISelectionAction;
+										soa?.SetSelectedObjects(new GeoObjectList(redpath));
 									}
 								}
 							}

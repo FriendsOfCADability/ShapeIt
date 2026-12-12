@@ -192,11 +192,11 @@ namespace CADability.Actions
 	internal class SetSelection : ICommandHandler
 	{
 		IGeoObject toSelect;
-		SelectObjectsAction selectObjectsAction;
-		public SetSelection(IGeoObject toSelect, SelectObjectsAction selectObjectsAction)
+		ISelectionAction selectionAction; // null, when the menu was created while another action was active
+		public SetSelection(IGeoObject toSelect, ISelectionAction selectionAction)
 		{
 			this.toSelect = toSelect;
-			this.selectObjectsAction = selectObjectsAction;
+			this.selectionAction = selectionAction;
 		}
 
 		virtual public bool OnCommand(string MenuId)
@@ -204,10 +204,10 @@ namespace CADability.Actions
 			switch (MenuId)
 			{
 				case "MenuId.Selection.Set":
-					selectObjectsAction.SetSelectedObjects(new GeoObjectList(toSelect));
+					selectionAction?.SetSelectedObjects(new GeoObjectList(toSelect));
 					return true;
 				case "MenuId.Selection.Add":
-					selectObjectsAction.AddSelectedObject(toSelect);
+					selectionAction?.AddSelectedObject(toSelect);
 					return true;
 			}
 			return false;
@@ -240,7 +240,7 @@ namespace CADability.Actions
 	/// to the selection process.
 	/// </summary>
 
-	public class SelectObjectsAction : Action
+	public class SelectObjectsAction : Action, ISelectionAction
 	{
 		private enum Mode { NoAction, TestDragRect, DragRect, DragWidth, DragHeight, DragSize, DragMove, DragRotate, DragObjectProperty, TestHotSpot }
 		public enum CursorPosition { EmptySpace, OverObject, OverSelectedObject, OverHandleLB, OverHandleLM, OverHandleLT, OverHandleMB, OverHandleMM, OverHandleMT, OverHandleRB, OverHandleRM, OverHandleRT, OverFixPoint, OverHotSpot }

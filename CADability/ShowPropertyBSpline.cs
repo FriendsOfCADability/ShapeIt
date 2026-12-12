@@ -444,7 +444,7 @@ namespace CADability.UserInterface
                     Frame.SetAction(new ConstrSplitCurve(bSpline));
                     return true;
                 case "MenuId.Approximate":
-                    if (Frame.ActiveAction is SelectObjectsAction)
+                    if (Frame.ActiveAction is ISelectionAction)
                     {
                         Curves.Approximate(Frame, bSpline);
                     }
@@ -461,7 +461,7 @@ namespace CADability.UserInterface
                     CommandState.Enabled = true; // naja isses ja immer
                     return true;
                 case "MenuId.Approximate":
-                    CommandState.Enabled = (Frame.ActiveAction is SelectObjectsAction);
+                    CommandState.Enabled = (Frame.ActiveAction is ISelectionAction);
                     return true;
             }
             return false;

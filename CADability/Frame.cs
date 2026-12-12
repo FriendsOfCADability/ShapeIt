@@ -632,22 +632,21 @@ namespace CADability
         {
             get
             {
-                if (actionStack.ActiveAction is SelectObjectsAction)
+                if (actionStack.ActiveAction is ISelectionAction sa)
                 {
-                    return (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                    return sa.GetSelectedObjects();
                 }
                 return null;
             }
             set
             {
-                if (actionStack.ActiveAction is SelectObjectsAction)
+                if (actionStack.ActiveAction is ISelectionAction sa)
                 {
-                    (actionStack.ActiveAction as SelectObjectsAction).SetSelectedObjects(value, false);
+                    sa.SetSelectedObjects(value);
                 }
                 else
-                {
-                    SelectObjectsAction soa = actionStack.FindAction(typeof(SelectObjectsAction)) as SelectObjectsAction;
-                    if (soa != null) soa.SetSelectedObjects(value, false);
+                {   // the select action is usually the bottom action of the stack
+                    actionStack.FindSelectionAction()?.SetSelectedObjects(value);
                 }
             }
         }
@@ -1456,9 +1455,9 @@ namespace CADability
                     return true;
                 case "MenuId.Constr.Face.FromObject":
                     {
-                        if (actionStack.ActiveAction is SelectObjectsAction)
+                        if (actionStack.ActiveAction is ISelectionAction)
                         {
-                            GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                            GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                             if (sel.Count > 0)
                             {
                                 Face fc = Face.MakeFace(sel);
@@ -1466,11 +1465,11 @@ namespace CADability
                                 {
                                     using (Project.Undo.UndoFrame)
                                     {
-                                        (actionStack.ActiveAction as SelectObjectsAction).ClearSelectedObjects();
+                                        (actionStack.ActiveAction as ISelectionAction).ClearSelectedObjects();
                                         // ActiveView.Model.Remove(sel);
                                         Project.SetDefaults(fc);
                                         ActiveView.Model.Add(fc);
-                                        (actionStack.ActiveAction as SelectObjectsAction).SetSelectedObjects(new GeoObjectList(fc));
+                                        (actionStack.ActiveAction as ISelectionAction).SetSelectedObjects(new GeoObjectList(fc));
                                     }
                                 }
                                 //Constr3DMakeFace temp = new Constr3DMakeFace();
@@ -1486,9 +1485,9 @@ namespace CADability
                     return true;
                 case "MenuId.Constr.Face.ObjectExtrude":
                     {
-                        if (actionStack.ActiveAction is SelectObjectsAction)
+                        if (actionStack.ActiveAction is ISelectionAction)
                         {
-                            GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                            GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                             if (sel.Count > 0)
                                 SetAction(new Constr3DPathExtrude(sel));
                             else SetAction(new Constr3DPathExtrude((GeoObjectList)null));
@@ -1498,9 +1497,9 @@ namespace CADability
                     return true;
                 case "MenuId.Constr.Face.ObjectRotate":
                     {
-                        if (actionStack.ActiveAction is SelectObjectsAction)
+                        if (actionStack.ActiveAction is ISelectionAction)
                         {
-                            GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                            GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                             if (sel.Count > 0)
                                 SetAction(new Constr3DPathRotate(sel));
                             else SetAction(new Constr3DPathRotate((GeoObjectList)null));
@@ -1510,9 +1509,9 @@ namespace CADability
                     return true;
                 case "MenuId.Constr.Solid.FaceExtrude":
                     {
-                        if (actionStack.ActiveAction is SelectObjectsAction)
+                        if (actionStack.ActiveAction is ISelectionAction)
                         {
-                            GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                            GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                             if (sel.Count > 0)
                                 SetAction(new Constr3DFaceExtrude(sel));
                             else SetAction(new Constr3DFaceExtrude((GeoObjectList)null));
@@ -1523,9 +1522,9 @@ namespace CADability
                     return true;
                 case "MenuId.Constr.Solid.FaceRotate":
                     {
-                        if (actionStack.ActiveAction is SelectObjectsAction)
+                        if (actionStack.ActiveAction is ISelectionAction)
                         {
-                            GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                            GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                             if (sel.Count > 0)
                                 SetAction(new Constr3DFaceRotate(sel));
                             else SetAction(new Constr3DFaceRotate((GeoObjectList)null));
@@ -1535,9 +1534,9 @@ namespace CADability
                     return true;
                 case "MenuId.Constr.Solid.ScrewPath":
                     {
-                        if (actionStack.ActiveAction is SelectObjectsAction)
+                        if (actionStack.ActiveAction is ISelectionAction)
                         {
-                            GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                            GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                             if (Constr3DScrewPath.canUseList(sel))
                                 SetAction(new Constr3DScrewPath(sel));
                             else SetAction(new Constr3DScrewPath((GeoObjectList)null));
@@ -1547,9 +1546,9 @@ namespace CADability
                     return true;
                 case "MenuId.Constr.Solid.RuledSolid":
                     {
-                        if (actionStack.ActiveAction is SelectObjectsAction)
+                        if (actionStack.ActiveAction is ISelectionAction)
                         {
-                            GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                            GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                             if (sel.Count > 1) Constr3DRuledSolid.ruledSolidDo(sel, this);
                             else
                             {
@@ -1564,9 +1563,9 @@ namespace CADability
                     return true;
                 case "MenuId.Constr.Face.RuledFace":
                     {
-                        if (actionStack.ActiveAction is SelectObjectsAction)
+                        if (actionStack.ActiveAction is ISelectionAction)
                         {
-                            GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                            GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                             if (sel.Count > 1) Constr3DRuledFace.ruledFaceDo(sel, this);
                             else
                             {
@@ -1613,8 +1612,8 @@ namespace CADability
                 case "MenuId.SelectedEdges.Round":
                     {   // funktioniert soweit, muss aber noch mit solid getestet werden
                         // und braucht für eine Aktion einen "MultiEdgeInput"
-                        GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects().Clone();
-                        if (sel.Count > 0)
+                        GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction)?.GetSelectedObjects()?.Clone();
+                        if (sel != null && sel.Count > 0)
                         {
                             List<Edge> edges = new List<Edge>();
                             for (int i = 0; i < sel.Count; ++i)
@@ -1640,11 +1639,11 @@ namespace CADability
                 //    }
                 //    return true;
                 case "MenuId.Constr.Solid.ShellToSolid":
-                    if (actionStack.ActiveAction is SelectObjectsAction)
+                    if (actionStack.ActiveAction is ISelectionAction)
                     {
                         GeoObjectList toAdd = new GeoObjectList();
                         GeoObjectList toRemove = new GeoObjectList();
-                        GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                        GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                         if (sel.Count > 0)
                         {
                             for (int i = 0; i < sel.Count; i++)
@@ -1659,10 +1658,10 @@ namespace CADability
                             }
                             if (toRemove.Count > 0)
                             {
-                                (actionStack.ActiveAction as SelectObjectsAction).ClearSelectedObjects();
+                                (actionStack.ActiveAction as ISelectionAction).ClearSelectedObjects();
                                 ActiveView.Model.Remove(toRemove);
                                 ActiveView.Model.Add(toAdd);
-                                (actionStack.ActiveAction as SelectObjectsAction).SetSelectedObjects(toAdd);
+                                (actionStack.ActiveAction as ISelectionAction).SetSelectedObjects(toAdd);
                             }
                         }
 
@@ -1899,27 +1898,27 @@ namespace CADability
                 case "MenuId.Constr.Face.ObjectExtrude":
                 case "MenuId.Constr.Face.ObjectRotate":
                     CommandState.Enabled = checkModelExist();
-                    if (actionStack.ActiveAction is SelectObjectsAction)
+                    if (actionStack.ActiveAction is ISelectionAction)
                     {
-                        GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                        GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                         if (sel.Count > 0)
                             CommandState.Enabled = checkModelExist() && Constr3DPathExtrude.pathTest(sel);
                     }
                     break;
                 case "MenuId.Constr.Solid.FaceExtrude":
                     CommandState.Enabled = checkModelExist();
-                    if (actionStack.ActiveAction is SelectObjectsAction)
+                    if (actionStack.ActiveAction is ISelectionAction)
                     {
-                        GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                        GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                         if (sel.Count > 0)
                             CommandState.Enabled = checkModelExist() && Constr3DFaceExtrude.faceTestExtrude(sel);
                     }
                     break;
                 case "MenuId.Constr.Face.FromObject":
                     CommandState.Enabled = checkModelExist();
-                    if (actionStack.ActiveAction is SelectObjectsAction)
+                    if (actionStack.ActiveAction is ISelectionAction)
                     {
-                        GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                        GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                         CommandState.Enabled = checkModelExist() && sel.Count > 0;
                         //if (sel.Count > 0)
                         //{
@@ -1932,9 +1931,9 @@ namespace CADability
                 case "MenuId.Constr.Solid.FaceRotate":
                     // für alle Konstruktionsaktionen gilt: es muss wenigstens einen ModelView geben
                     CommandState.Enabled = checkModelExist();
-                    if (actionStack.ActiveAction is SelectObjectsAction)
+                    if (actionStack.ActiveAction is ISelectionAction)
                     {
-                        GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                        GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                         if (sel.Count > 0)
                             CommandState.Enabled = checkModelExist() && Constr3DFaceRotate.faceTestRotate(sel);
                     }
@@ -1942,9 +1941,9 @@ namespace CADability
                 case "MenuId.Constr.Solid.ScrewPath":
                     {
                         CommandState.Enabled = checkModelExist();
-                        if (actionStack.ActiveAction is SelectObjectsAction)
+                        if (actionStack.ActiveAction is ISelectionAction)
                         {
-                            GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                            GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                             CommandState.Enabled = checkModelExist() && Constr3DScrewPath.canUseList(sel);
                         }
                     }
@@ -1952,26 +1951,26 @@ namespace CADability
                 case "MenuId.Constr.Solid.RuledSolid":
                     // für alle Konstruktionsaktionen gilt: es muss wenigstens einen ModelView geben
                     CommandState.Enabled = checkModelExist();
-                    if (actionStack.ActiveAction is SelectObjectsAction)
+                    if (actionStack.ActiveAction is ISelectionAction)
                     {
-                        GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                        GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                         if (sel.Count > 0)
-                            CommandState.Enabled = checkModelExist() && Constr3DRuledSolid.ruledSolidTest((actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects(), ActiveView.Model);
+                            CommandState.Enabled = checkModelExist() && Constr3DRuledSolid.ruledSolidTest((actionStack.ActiveAction as ISelectionAction).GetSelectedObjects(), ActiveView.Model);
                     }
                     break;
                 case "MenuId.Constr.Face.RuledFace":
                     // für alle Konstruktionsaktionen gilt: es muss wenigstens einen ModelView geben
                     CommandState.Enabled = checkModelExist();
-                    if (actionStack.ActiveAction is SelectObjectsAction)
+                    if (actionStack.ActiveAction is ISelectionAction)
                     {
-                        GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                        GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                         if (sel.Count > 0)
-                            CommandState.Enabled = checkModelExist() && Constr3DRuledFace.ruledFaceTest((actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects(), ActiveView.Model);
+                            CommandState.Enabled = checkModelExist() && Constr3DRuledFace.ruledFaceTest((actionStack.ActiveAction as ISelectionAction).GetSelectedObjects(), ActiveView.Model);
                     }
                     break;
                 case "MenuId.SelectedObjects.SewFaces":
                     CommandState.Enabled = checkModelExist();
-                    if (actionStack.ActiveAction is SelectObjectsAction)
+                    if (actionStack.ActiveAction is SelectObjectsAction) // the command is executed by the SelectObjectsAction only
                     {
                         // überprüfen, ob auf oberster Ebene mehrere face oder shell objekte sind
                         int count = 0;
@@ -1986,11 +1985,11 @@ namespace CADability
                     return true;
                 case "MenuId.Constr.Solid.Fuse":
                     CommandState.Enabled = checkModelExist();
-                    if (actionStack.ActiveAction is SelectObjectsAction)
+                    if (actionStack.ActiveAction is ISelectionAction)
                     {
                         // überprüfen, ob auf oberster Ebene mehrere face oder shell objekte sind
                         int count = 0;
-                        GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                        GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                         if (sel.Count > 0)
                             for (int i = 0; i < sel.Count; i++)
                             {
@@ -2001,11 +2000,11 @@ namespace CADability
                     return true;
                 case "MenuId.Constr.Solid.ShellToSolid":
                     CommandState.Enabled = checkModelExist();
-                    if (actionStack.ActiveAction is SelectObjectsAction)
+                    if (actionStack.ActiveAction is ISelectionAction)
                     {
                         // überprüfen, ob auf oberster Ebene mehrere face oder shell objekte sind
                         int count = 0;
-                        GeoObjectList sel = (actionStack.ActiveAction as SelectObjectsAction).GetSelectedObjects();
+                        GeoObjectList sel = (actionStack.ActiveAction as ISelectionAction).GetSelectedObjects();
                         if (sel.Count > 0)
                         {
                             for (int i = 0; i < sel.Count; i++)
