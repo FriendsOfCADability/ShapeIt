@@ -65,4 +65,16 @@ namespace CADability
         /// </summary>
         bool Hidden { get; }
     }
+
+    /// <summary>
+    /// Implemented by hotspots that belong to a property entry, which edits the same value as the hotspot.
+    /// When the user drags the hotspot, this entry can be selected in the property page.
+    /// </summary>
+    public interface IPropertyEntryHotSpot
+    {
+        /// <summary>
+        /// The property entry, which displays and edits the value modified by this hotspot
+        /// </summary>
+        IPropertyEntry PropertyEntry { get; }
+    }
 }

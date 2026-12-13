@@ -10,9 +10,10 @@ namespace CADability.UserInterface
     /// Implements a hotspot <see cref="IHotSpot"/> to manipulate a length via a length property
     /// </summary>
 
-    public class DoubleHotSpot : IHotSpot
+    public class DoubleHotSpot : IHotSpot, IPropertyEntryHotSpot
     {
         private DoubleProperty doubleProperty;
+        IPropertyEntry IPropertyEntryHotSpot.PropertyEntry => doubleProperty;
         public GeoPoint Position;
         /// <summary>
         /// Constructs a hotspot to manipulate a double property

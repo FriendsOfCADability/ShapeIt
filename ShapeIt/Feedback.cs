@@ -396,20 +396,32 @@ namespace ShapeIt
                 PaintToSelect.Line2D(selectionRectangle.Left, selectionRectangle.Top, selectionRectangle.Left, selectionRectangle.Bottom);
 
             }
+            // The hotspots are drawn last and without depth test: the 2d squares lie at a fixed depth, which is
+            // behind the (thick) highlighted curves, which are moved towards the viewer. They are filled, so they
+            // remain visible on top of a thick highlighted curve.
+            PaintToSelect.PushState();
+            PaintToSelect.UseZBuffer(false);
             foreach (IHotSpot hsp in hotSpots)
             {
-                GeoPoint p = hsp.GetHotspotPosition();
-                PointF pf = view.Projection.ProjectF(p);
-                PaintTo3D.PaintHandle(PaintToSelect, pf, handleSize, handleColor);
+                PaintHotspot(PaintToSelect, view.Projection.ProjectF(hsp.GetHotspotPosition()), hsp == selectedHotSpot);
             }
-            if (selectedHotSpot != null)
+            if (selectedHotSpot != null && !hotSpots.Contains(selectedHotSpot))
             {
-                GeoPoint p = selectedHotSpot.GetHotspotPosition();
-                PointF pf = view.Projection.ProjectF(p);
-                if (handleSize > 1) PaintTo3D.PaintHandle(PaintToSelect, pf, handleSize - 1, handleColor);
-                if (handleSize > 2) PaintTo3D.PaintHandle(PaintToSelect, pf, handleSize - 2, handleColor);
+                PaintHotspot(PaintToSelect, view.Projection.ProjectF(selectedHotSpot.GetHotspotPosition()), true);
             }
+            PaintToSelect.PopState();
+        }
 
+        /// <summary>
+        /// Paints a hotspot as a filled square with an outline in the handle color. A selected hotspot is filled
+        /// with the handle color, the others with white.
+        /// </summary>
+        private void PaintHotspot(IPaintTo3D paintTo3D, PointF pf, bool selected)
+        {
+            int x = (int)pf.X, y = (int)pf.Y;
+            paintTo3D.SetColor(selected ? handleColor : Color.White);
+            paintTo3D.FillRect2D(new PointF(x - handleSize, y - handleSize), new PointF(x + handleSize + 1, y + handleSize + 1));
+            PaintTo3D.PaintHandle(paintTo3D, pf, handleSize, handleColor);
         }
     }
 }

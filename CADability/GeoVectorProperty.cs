@@ -5,9 +5,10 @@ using Action = CADability.Actions.Action;
 
 namespace CADability.UserInterface
 {
-    public class GeoVectorHotSpot : IHotSpot, ICommandHandler
+    public class GeoVectorHotSpot : IHotSpot, ICommandHandler, IPropertyEntryHotSpot
     {
         private readonly GeoVectorProperty geoVectorProperty;
+        IPropertyEntry IPropertyEntryHotSpot.PropertyEntry => geoVectorProperty;
         public GeoPoint Position;
         public GeoVectorHotSpot(GeoVectorProperty geoVectorProperty)
         {

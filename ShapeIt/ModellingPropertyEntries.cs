@@ -457,6 +457,7 @@ namespace ShapeIt
                     if (cp == CursorPosition.OverHotSpot)
                     {
                         isHotspotMoving = true;
+                        SelectEntryOfHotspot(hotspotUnderCursor);
                         hotspotUnderCursor.StartDrag(cadFrame);
                     }
                     mouseDownPosition = e.Location;
@@ -2027,6 +2028,28 @@ namespace ShapeIt
             }
             if (curve is Path path) curveMenus.Add(GetPlanarPathProperties(path, vw, false));
             return curveMenus;
+        }
+
+        /// <summary>
+        /// Selects the property entry, which edits the value of the provided hotspot, so that the value field shows
+        /// the value while the hotspot is dragged. This also deselects the entry of the object, which removes its
+        /// highlighting; selecting the object's entry again shows it at its new position.
+        /// </summary>
+        private void SelectEntryOfHotspot(IHotSpot hotspot)
+        {
+            if (propertyPage == null || hotspot is not IPropertyEntryHotSpot { PropertyEntry: IPropertyEntry entry }) return;
+            List<IPropertyEntry> parents = new List<IPropertyEntry>();
+            for (IPropertyEntry? p = entry.Parent as IPropertyEntry; p != null; p = p.Parent as IPropertyEntry)
+            {
+                parents.Add(p);
+            }
+            if (parents.Count == 0 || parents[parents.Count - 1] != this) return; // the entry is not shown by us
+            for (int k = parents.Count - 1; k >= 0; --k)
+            {   // the entry must be visible to be selected
+                if (!parents[k].IsOpen) propertyPage.OpenSubEntries(parents[k], true);
+            }
+            propertyPage.SelectEntry(entry);
+            propertyPage.MakeVisible(entry);
         }
 
         private void HotspotChanged(IHotSpot sender, HotspotChangeMode mode)

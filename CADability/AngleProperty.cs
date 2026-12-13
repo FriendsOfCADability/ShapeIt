@@ -8,9 +8,10 @@ namespace CADability.UserInterface
     /// Implements a hotspot <see cref="IHotSpot"/> to manipulate an angle via an angle property
     /// </summary>
 
-    public class AngleHotSpot : IHotSpot, ICommandHandler
+    public class AngleHotSpot : IHotSpot, ICommandHandler, IPropertyEntryHotSpot
     {
         private readonly AngleProperty angleProperty;
+        IPropertyEntry IPropertyEntryHotSpot.PropertyEntry => angleProperty;
         /// <summary>
         /// The position of the hotspot
         /// </summary>

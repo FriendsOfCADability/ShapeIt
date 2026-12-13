@@ -83,8 +83,9 @@ namespace CADability.UserInterface
         #endregion
     }
 
-    public class GeoPointProperty : EditableProperty<GeoPoint>, IUserData, ICommandHandler, IHotSpot
+    public class GeoPointProperty : EditableProperty<GeoPoint>, IUserData, ICommandHandler, IHotSpot, IPropertyEntryHotSpot
     {
+        IPropertyEntry IPropertyEntryHotSpot.PropertyEntry => this;
         private NumberFormatInfo numberFormatInfo;
         private GeneralGeoPointAction generalGeoPointAction;
         private bool autoModifyWithMouse;
