@@ -304,6 +304,9 @@
 		<MenuItem MenuId="SEPARATOR" />
 		<MenuItem MenuId="MenuId.Point.NameVariable" IconNr="118" />
 		<MenuItem MenuId="SEPARATOR" />
+		<MenuItem MenuId="MenuId.CoordinateSystem.Global" />
+		<MenuItem MenuId="MenuId.CoordinateSystem.DrawingPlane" />
+		<MenuItem MenuId="SEPARATOR" />
 		<MenuItem MenuId="MenuId.Point.FormatSettings"  IconNr="209"/>
 	</Popup>
 	<Popup MenuId="MenuId.IndexedPoint" Shortcuts="true">
@@ -320,6 +323,9 @@
 		<MenuItem MenuId="SEPARATOR" />
 		<MenuItem MenuId="MenuId.Point.NameVariable"  IconNr="118"/>
 		<MenuItem MenuId="SEPARATOR" />
+		<MenuItem MenuId="MenuId.CoordinateSystem.Global" />
+		<MenuItem MenuId="MenuId.CoordinateSystem.DrawingPlane" />
+		<MenuItem MenuId="SEPARATOR" />
 		<MenuItem MenuId="MenuId.Point.FormatSettings" IconNr="209"/>
 
 	</Popup>
@@ -330,6 +336,9 @@
 		<MenuItem MenuId="MenuId.Vector.DirectionOfSurface" IconNr="207" Usage="3D"/>
 		<MenuItem MenuId="SEPARATOR" />
 		<MenuItem MenuId="MenuId.Vector.NameVariable" IconNr="130" />
+		<MenuItem MenuId="SEPARATOR" />
+		<MenuItem MenuId="MenuId.CoordinateSystem.Global" />
+		<MenuItem MenuId="MenuId.CoordinateSystem.DrawingPlane" />
 		<MenuItem MenuId="SEPARATOR" />
 		<MenuItem MenuId="MenuId.Vector.FormatSettings" IconNr="209"/>
 	</Popup>

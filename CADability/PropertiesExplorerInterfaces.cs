@@ -38,7 +38,7 @@ namespace CADability.UserInterface
         public int x, y;
         public int wheelDiff;
     }
-    public enum PropertyEntryButton { contextMenu, dropDown, ok, cancel, check, value, locked, directMenu, doubleclick };
+    public enum PropertyEntryButton { contextMenu, dropDown, ok, cancel, check, value, locked, directMenu, doubleclick, coordinateSystem };
     [Flags]
     public enum PropertyEntryType
     {
@@ -132,6 +132,11 @@ namespace CADability.UserInterface
         /// Even when this flag is provided there may be no shortcut if the label text doesn't contain one
         /// </summary>
         Shortcut = 1 << 21,
+        /// <summary>
+        /// The entry shows a badge for the coordinate system it uses (the entry implements <see cref="ICoordinateSystemEntry"/>).
+        /// Clicking the badge calls <see cref="IPropertyEntry.ButtonClicked(PropertyEntryButton)"/> with <see cref="PropertyEntryButton.coordinateSystem"/>.
+        /// </summary>
+        CoordinateSystem = 1 << 22,
     }
     /// <summary>
     /// Describes a single line in a tab page in the control center. Must be implemented by displayable properties like GeoPointProperty.

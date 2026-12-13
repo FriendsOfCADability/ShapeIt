@@ -846,12 +846,21 @@ namespace CADability
             else infocolor = Color.FromArgb(unchecked((int)0xFFFFFFFF));
             if (displayCoordCross)
             {
-                PaintCoordCross(PaintToBackground, pr, infocolor, Plane.XYPlane, false);
-                if (!Precision.IsEqual(pr.DrawingPlane.Location, GeoPoint.Origin))
+                // The cross of the coordinate system used for coordinate input (CoordinateSystemSetting) is
+                // drawn large and highlighted, the other one small and dimmed. The drawing plane system uses
+                // the same color as the coordinate system badge in the property page.
+                Color dimmed;
+                if (bckgnd.GetBrightness() > 0.5) dimmed = Color.FromArgb(unchecked((int)0xFFA9A9A9));
+                else dimmed = Color.FromArgb(unchecked((int)0xFFD3D3D3));
+                bool planeActive = CoordinateSystemSetting.GetMode(Frame) == CoordinateSystemMode.DrawingPlane;
+                if (CoordinateSystemSetting.DrawingPlaneDiffersFromGlobal(pr.DrawingPlane))
                 {
-                    if (bckgnd.GetBrightness() > 0.5) infocolor = Color.FromArgb(unchecked((int)0xFFA9A9A9));
-                    else infocolor = Color.FromArgb(unchecked((int)0xFFD3D3D3));
-                    PaintCoordCross(PaintToBackground, pr, infocolor, pr.DrawingPlane, true);
+                    PaintCoordCross(PaintToBackground, pr, planeActive ? dimmed : infocolor, Plane.XYPlane, planeActive);
+                    PaintCoordCross(PaintToBackground, pr, planeActive ? CoordinateSystemSetting.DrawingPlaneColor : dimmed, pr.DrawingPlane, !planeActive);
+                }
+                else
+                {   // both systems coincide: a single cross in the color of the active system
+                    PaintCoordCross(PaintToBackground, pr, planeActive ? CoordinateSystemSetting.DrawingPlaneColor : infocolor, Plane.XYPlane, false);
                 }
             }
         }

@@ -83,7 +83,7 @@ namespace CADability.UserInterface
         #endregion
     }
 
-    public class GeoPointProperty : EditableProperty<GeoPoint>, IUserData, ICommandHandler, IHotSpot, IPropertyEntryHotSpot
+    public class GeoPointProperty : EditableProperty<GeoPoint>, IUserData, ICommandHandler, IHotSpot, IPropertyEntryHotSpot, ICoordinateSystemEntry
     {
         IPropertyEntry IPropertyEntryHotSpot.PropertyEntry => this;
         private NumberFormatInfo numberFormatInfo;
@@ -131,7 +131,25 @@ namespace CADability.UserInterface
 
         public bool DisplayZComponent { get; set; } = true;
         public bool AlwaysZComponent { get; set; }
-        public bool UseLocalSystem { get; set; }
+        /// <summary>
+        /// Binds this entry to a fixed coordinate system. If null (default), the application wide
+        /// mode of <see cref="CoordinateSystemSetting"/> is used and the user may switch it from this entry.
+        /// </summary>
+        public CoordinateSystemMode? FixedCoordinateSystem { get; set; }
+        /// <summary>
+        /// True, if the coordinates are displayed and entered in the drawing plane system.
+        /// Setting this value binds the entry to a fixed system (see <see cref="FixedCoordinateSystem"/>).
+        /// </summary>
+        public bool UseLocalSystem
+        {
+            get => CoordinateSystem == CoordinateSystemMode.DrawingPlane;
+            set => FixedCoordinateSystem = value ? CoordinateSystemMode.DrawingPlane : CoordinateSystemMode.Global;
+        }
+        /// <summary>
+        /// The coordinate system currently used by this entry (see <see cref="ICoordinateSystemEntry"/>).
+        /// </summary>
+        public CoordinateSystemMode CoordinateSystem => FixedCoordinateSystem ?? CoordinateSystemSetting.GetMode(Frame);
+        bool ICoordinateSystemEntry.CoordinateSystemSwitchable => !FixedCoordinateSystem.HasValue;
 
         protected double X
         {
@@ -190,21 +208,25 @@ namespace CADability.UserInterface
 
         private GeoPoint LocalToGlobal(GeoPoint p)
         {
-            if (UseLocalSystem)
+            if (CoordinateSystem == CoordinateSystemMode.DrawingPlane)
             {
-                Plane drawingPlane = Frame.ActiveView.Projection.DrawingPlane;
-                return drawingPlane.ToGlobal(p);
+                return CoordinateSystemSetting.GetPlane(Frame, CoordinateSystemMode.DrawingPlane).ToGlobal(p);
             }
             return p;
         }
         private GeoPoint GlobalToLocal(GeoPoint p)
         {
-            if (UseLocalSystem)
+            if (CoordinateSystem == CoordinateSystemMode.DrawingPlane)
             {
-                Plane drawingPlane = Frame.ActiveView.Projection.DrawingPlane;
-                return drawingPlane.ToLocal(p);
+                return CoordinateSystemSetting.GetPlane(Frame, CoordinateSystemMode.DrawingPlane).ToLocal(p);
             }
             return p;
+        }
+        private void ToggleCoordinateSystem()
+        {
+            if (FixedCoordinateSystem.HasValue) return;
+            CoordinateSystemSetting.Toggle(Frame);
+            propertyPage?.Refresh(this);
         }
         public static event EventHandler<TextToValueEventArgs<GeoPoint>>? CustomTextToValue;
         static readonly string InputPattern =
@@ -271,7 +293,12 @@ namespace CADability.UserInterface
             SelectionChangedEvent?.Invoke(this, true);
             base.Selected(previousSelected);
         }
-        public override PropertyEntryType Flags => base.Flags | PropertyEntryType.HasSubEntries;
+        public override PropertyEntryType Flags => base.Flags | PropertyEntryType.HasSubEntries | PropertyEntryType.CoordinateSystem;
+        public override void ButtonClicked(PropertyEntryButton button)
+        {
+            if (button == PropertyEntryButton.coordinateSystem) ToggleCoordinateSystem();
+            else base.ButtonClicked(button);
+        }
         public override IPropertyEntry[] SubItems
         {
             get
@@ -339,6 +366,12 @@ namespace CADability.UserInterface
                 case "MenuId.Point.NameVariable":
                     Frame.Project.SetNamedValue(null, GetGeoPoint());
                     return true;
+                case "MenuId.CoordinateSystem.Global":
+                    if (!FixedCoordinateSystem.HasValue && CoordinateSystem != CoordinateSystemMode.Global) ToggleCoordinateSystem();
+                    return true;
+                case "MenuId.CoordinateSystem.DrawingPlane":
+                    if (!FixedCoordinateSystem.HasValue && CoordinateSystem != CoordinateSystemMode.DrawingPlane) ToggleCoordinateSystem();
+                    return true;
                 case "MenuId.Point.FormatSettings":
                     {
                         Frame.ShowPropertyDisplay("Global");
@@ -388,6 +421,14 @@ namespace CADability.UserInterface
                     CommandState.Enabled = !ReadOnly;
                     return true;
                 case "MenuId.Point.NameVariable":
+                    return true;
+                case "MenuId.CoordinateSystem.Global":
+                    CommandState.Checked = CoordinateSystem == CoordinateSystemMode.Global;
+                    CommandState.Enabled = !FixedCoordinateSystem.HasValue;
+                    return true;
+                case "MenuId.CoordinateSystem.DrawingPlane":
+                    CommandState.Checked = CoordinateSystem == CoordinateSystemMode.DrawingPlane;
+                    CommandState.Enabled = !FixedCoordinateSystem.HasValue;
                     return true;
             }
             return false;

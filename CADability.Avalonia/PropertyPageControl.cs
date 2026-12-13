@@ -294,6 +294,7 @@ public class PropertyPageControl : Control
         bool  hasOKBtn      = flags.HasFlag(PropertyEntryType.OKButton);
         bool  hasCancelBtn  = flags.HasFlag(PropertyEntryType.CancelButton);
         bool  hasLock       = flags.HasFlag(PropertyEntryType.Lockable);
+        bool  hasCoordSys   = HasCoordinateSystemBadge(e);
         // Total pixel width reserved by OK (✔) and Cancel (✖) buttons on the right edge.
         // Each button is _lineHeight wide — same as WinForms (area.Height).
         double okCancelWidth = (hasOKBtn ? _lineHeight : 0) + (hasCancelBtn ? _lineHeight : 0);
@@ -436,6 +437,7 @@ public class PropertyPageControl : Control
             double vRight = w
                 - (hasCtx || hasDirectMenu ? _buttonWidth : 0)
                 - (hasLock      ? _buttonWidth : 0)
+                - (hasCoordSys  ? _buttonWidth : 0)
                 - (hasDD        ? _buttonWidth : 0)
                 - okCancelWidth;
             PutValueText(ctx, e.Value!, new Rect(_middle, y, Math.Max(0, vRight - _middle), _lineHeight));
@@ -476,6 +478,12 @@ public class PropertyPageControl : Control
             DrawLock(ctx, new Rect(lockLeft, y, _buttonWidth, _lineHeight), e.IsLocked);
         }
 
+        // Coordinate system badge — directly left of the Lock / ContextMenu columns. Shows which
+        // system (global or drawing plane) the coordinates are displayed and entered in; the drawing
+        // plane badge uses the same color as the drawing plane's axis cross in the view.
+        if (hasCoordSys)
+            DrawCoordinateSystemBadge(ctx, CoordinateSystemBadgeRect(idx, w), (ICoordinateSystemEntry)e);
+
         // DirectMenu ▶ button (only when no ContextMenu — mirrors WinForms else-if logic)
         if (!hasCtx && hasDirectMenu)
         {
@@ -506,6 +514,51 @@ public class PropertyPageControl : Control
     // The browser/WASM font set lacks the ▼ ▶ ✔ ✖ glyphs (they render as the
     // missing-glyph box), so the buttons draw their symbols as plain geometry —
     // the same approach as the main menu's submenu triangle and the ⋮ dots above.
+
+    private static bool HasCoordinateSystemBadge(IPropertyEntry e)
+        => e.Flags.HasFlag(PropertyEntryType.CoordinateSystem)
+           && e is ICoordinateSystemEntry
+           && e.Value != null
+           && !e.Flags.HasFlag(PropertyEntryType.Checkable);
+
+    /// <summary>
+    /// The rectangle of the coordinate system badge of entry <paramref name="idx"/>: one button column
+    /// left of the ContextMenu/DirectMenu and Lock columns.
+    /// </summary>
+    private Rect CoordinateSystemBadgeRect(int idx, double w)
+    {
+        var f = _entries[idx].Flags;
+        double right = w
+            - (f.HasFlag(PropertyEntryType.ContextMenu) || f.HasFlag(PropertyEntryType.DirectMenu) ? _buttonWidth : 0)
+            - (f.HasFlag(PropertyEntryType.Lockable) ? _buttonWidth : 0);
+        return new Rect(right - _buttonWidth, idx * _lineHeight, _buttonWidth, _lineHeight);
+    }
+
+    private static readonly IBrush BrushDrawingPlane = new SolidColorBrush(Color.FromArgb(
+        CoordinateSystemSetting.DrawingPlaneColor.A, CoordinateSystemSetting.DrawingPlaneColor.R,
+        CoordinateSystemSetting.DrawingPlaneColor.G, CoordinateSystemSetting.DrawingPlaneColor.B));
+
+    private static string BadgeText(CoordinateSystemMode mode, StringTable.Category cat)
+        => StringTable.GetString(mode == CoordinateSystemMode.DrawingPlane
+            ? "CoordinateSystem.Badge.DrawingPlane" : "CoordinateSystem.Badge.Global", cat);
+
+    private void DrawCoordinateSystemBadge(DrawingContext ctx, Rect r, ICoordinateSystemEntry cse)
+    {
+        bool plane = cse.CoordinateSystem == CoordinateSystemMode.DrawingPlane;
+        // A rounded tag inside the button column: filled with the drawing plane color for the
+        // drawing plane system, outlined only for the global system.
+        double inset = Math.Max(1.5, _lineHeight / 8);
+        var tag = new Rect(r.X + 1.5, r.Y + inset, Math.Max(0, r.Width - 3), Math.Max(0, r.Height - 2 * inset));
+        if (plane)
+            ctx.DrawRectangle(BrushDrawingPlane, null, tag, 3, 3);
+        else
+            ctx.DrawRectangle(BrushIndent, PenText, tag, 3, 3);
+
+        var ft = new FormattedText(BadgeText(cse.CoordinateSystem, StringTable.Category.label),
+            CultureInfo.CurrentCulture, FlowDirection.LeftToRight, TfBold, BaseFontSize * 0.85,
+            plane ? BrushHiText : BrushText);
+        ctx.DrawText(ft, new Point(tag.X + (tag.Width - ft.Width) / 2, tag.Y + (tag.Height - ft.Height) / 2));
+    }
 
     private static void DrawTriangle(DrawingContext ctx, Rect r, bool pointRight)
     {
@@ -841,9 +894,14 @@ public class PropertyPageControl : Control
     /// </summary>
     private void UpdateToolTip(int idx, EMousePos pos)
     {
-        string? toDisplay = (pos == EMousePos.OnLabel && idx >= 0 && idx < _entries.Count)
-            ? ComputeToolTip(_entries[idx])
-            : null;
+        string? toDisplay = null;
+        if (idx >= 0 && idx < _entries.Count)
+        {
+            if (pos == EMousePos.OnLabel)
+                toDisplay = ComputeToolTip(_entries[idx]);
+            else if (pos == EMousePos.OnCoordinateSystem && _entries[idx] is ICoordinateSystemEntry cse)
+                toDisplay = BadgeText(cse.CoordinateSystem, StringTable.Category.tip);
+        }
 
         if (_currentToolTip == toDisplay) return;   // unchanged → keep current state / running delay
         _currentToolTip = toDisplay;
@@ -897,7 +955,8 @@ public class PropertyPageControl : Control
     {
         Outside, OnTreeButton, OnLabel, OnValue,
         OnContextMenu, OnMiddleLine,
-        OnDropDown, OnOkButton, OnCancelButton, OnLockButton, OnCheckbox, OnDirectMenu
+        OnDropDown, OnOkButton, OnCancelButton, OnLockButton, OnCheckbox, OnDirectMenu,
+        OnCoordinateSystem
     }
 
     private (int idx, EMousePos pos) HitTest(Point p)
@@ -931,6 +990,9 @@ public class PropertyPageControl : Control
             if (p.X >= width - rightBtns - _buttonWidth && p.X < width - rightBtns)
                 return (i, EMousePos.OnLockButton);
         }
+
+        if (HasCoordinateSystemBadge(e) && CoordinateSystemBadgeRect(i, width).Contains(p))
+            return (i, EMousePos.OnCoordinateSystem);
 
         if (e.Flags.HasFlag(PropertyEntryType.DirectMenu)
             && !e.Flags.HasFlag(PropertyEntryType.ContextMenu)
@@ -1098,6 +1160,26 @@ public class PropertyPageControl : Control
                 entry.ButtonClicked(PropertyEntryButton.check);
                 break;
 
+            case EMousePos.OnCoordinateSystem:
+            {
+                if (entry is ICoordinateSystemEntry cse && !cse.CoordinateSystemSwitchable) break;
+                // Commit a pending edit first (typed text is interpreted in the system that was shown
+                // while typing), then switch and reopen the editor so it shows the converted coordinates.
+                bool reopen = entry == _page.GetCurrentSelection()
+                              && entry.Flags.HasFlag(PropertyEntryType.ValueEditable)
+                              && !entry.ReadOnly;
+                RequestHideTextBox?.Invoke();
+                RequestHideDropDown?.Invoke();
+                entry.ButtonClicked(PropertyEntryButton.coordinateSystem);
+                InvalidateVisual();
+                if (reopen)
+                {
+                    ShowInputForCurrentSelection();
+                    takeFocus = false;
+                }
+                break;
+            }
+
             case EMousePos.OnContextMenu:
                 if (entry.ContextMenu == null)
                     throw new NotImplementedException(
@@ -1151,6 +1233,9 @@ public class PropertyPageControl : Control
             EMousePos.OnOkButton     => new Cursor(StandardCursorType.Hand),
             EMousePos.OnCancelButton => new Cursor(StandardCursorType.Hand),
             EMousePos.OnLockButton   => new Cursor(StandardCursorType.Hand),
+            EMousePos.OnCoordinateSystem when hitIdx >= 0 &&
+                _entries[hitIdx] is ICoordinateSystemEntry { CoordinateSystemSwitchable: true }
+                                 => new Cursor(StandardCursorType.Hand),
             // ValueAsButton: hand cursor so the user sees it is clickable
             EMousePos.OnValue when hitIdx >= 0 &&
                 _entries[hitIdx].Flags.HasFlag(PropertyEntryType.ValueAsButton)
@@ -1422,7 +1507,8 @@ public class PropertyPageControl : Control
         var e = _entries[idx];
         double vRight = EffW
             - (e.Flags.HasFlag(PropertyEntryType.ContextMenu) ? _buttonWidth : 0)
-            - (e.Flags.HasFlag(PropertyEntryType.Lockable) ? _buttonWidth : 0);
+            - (e.Flags.HasFlag(PropertyEntryType.Lockable) ? _buttonWidth : 0)
+            - (HasCoordinateSystemBadge(e) ? _buttonWidth : 0);
         return new Rect(_middle, idx * _lineHeight, vRight - _middle, _lineHeight);
     }
 

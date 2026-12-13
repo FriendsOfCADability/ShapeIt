@@ -2583,6 +2583,22 @@
 		<label>Formatting</label>
 		<info>Select formatting settings for angular values</info>
 	</data>
+	<data name="MenuId.CoordinateSystem.Global">
+		<label>Global coordinate system</label>
+		<info>Display and enter coordinates in the absolute, global coordinate system</info>
+	</data>
+	<data name="MenuId.CoordinateSystem.DrawingPlane">
+		<label>Drawing plane coordinate system</label>
+		<info>Display and enter coordinates in the coordinate system of the drawing plane</info>
+	</data>
+	<data name="CoordinateSystem.Badge.Global">
+		<label>G</label>
+		<info>Global coordinate system (click to switch to the drawing plane)</info>
+	</data>
+	<data name="CoordinateSystem.Badge.DrawingPlane">
+		<label>P</label>
+		<info>Drawing plane coordinate system (click to switch to global)</info>
+	</data>
 	<data name="MenuId.Point.FormatSettings">
 		<label>Formatting</label>
 		<info>Select formatting settings for point coordinates</info>

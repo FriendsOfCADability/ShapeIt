@@ -69,7 +69,7 @@ namespace CADability.UserInterface
         void ICommandHandler.OnSelected(MenuWithHandler selectedMenuItem, bool selected) { }
     }
 
-    public class GeoVectorProperty : EditableProperty<GeoVector>, IUserData, ICommandHandler
+    public class GeoVectorProperty : EditableProperty<GeoVector>, IUserData, ICommandHandler, ICoordinateSystemEntry
     {
         private NumberFormatInfo numberFormatInfo;
         private int componentsDigits;
@@ -78,11 +78,8 @@ namespace CADability.UserInterface
         private enum AngleMode { Degree, DegreeMinute, DegreeMinuteSecond, Radiants }; // Grad (dezimal)|Grad (Minuten)|Grad (Minuten,Sekunden)|Bogenmaß
         private AngleMode angleMode;
         private int angleDigits;
-        private enum DisplayCoordinateSystem { local, absolute, both };
-        private DisplayCoordinateSystem displayCoordinateSystem; // welches Koordinatensystem für die Darstellung
         private Plane drawingPlane; // spiegelt die aktuelle drawingplane wieder
         private bool displayZComponent; // true: z-Wert darstellen, false: nur x,y-Werte darstellen
-        private bool alwaysAbsoluteCoordinateSystem; // immer im basoluten Koordinatensystem darstellen
 
         /// <summary>
         /// Delegate definition for the <see cref="SelectionChangedEvent"/>
@@ -114,14 +111,6 @@ namespace CADability.UserInterface
 
         private void InitFormat(IFrame frame)
         {
-			if (frame.GetSetting("Formatting.System") is MultipleChoiceSetting formattingSystem && formattingSystem.CurrentSelection >= 0)
-			{
-				displayCoordinateSystem = (DisplayCoordinateSystem)formattingSystem.CurrentSelection;
-			}
-			else
-			{
-				displayCoordinateSystem = DisplayCoordinateSystem.local;
-			}
 			if (frame.GetSetting("Formatting.Coordinate.ZValue") is MultipleChoiceSetting formattingZValue && formattingZValue.CurrentSelection >= 0)
 			{
 				displayZComponent = formattingZValue.CurrentSelection == 0;
@@ -130,7 +119,6 @@ namespace CADability.UserInterface
 			{
 				displayZComponent = true;
 			}
-			alwaysAbsoluteCoordinateSystem = false;
             displayMode = (DisplayMode)frame.GetIntSetting("Formatting.Vector.Mode", 0);
             numberFormatInfo = (NumberFormatInfo)CultureInfo.CurrentCulture.NumberFormat.Clone();
             int decsym = Settings.GlobalSettings.GetIntValue("Formatting.Decimal", 0); // Systemeinstellung | Punkt | Komma
@@ -146,7 +134,26 @@ namespace CADability.UserInterface
 
         public bool DisplayZComponent { get; set; } = true;
         public bool AlwaysZComponent { get; set; }
-        public bool UseLocalSystem { get; set; }
+        /// <summary>
+        /// Binds this entry to a fixed coordinate system. If null (default), the application wide
+        /// mode of <see cref="CoordinateSystemSetting"/> is used and the user may switch it from this entry.
+        /// </summary>
+        public CoordinateSystemMode? FixedCoordinateSystem { get; set; }
+        /// <summary>
+        /// True, if the components are displayed and entered in the drawing plane system.
+        /// Setting this value binds the entry to a fixed system (see <see cref="FixedCoordinateSystem"/>).
+        /// </summary>
+        public bool UseLocalSystem
+        {
+            get => CoordinateSystem == CoordinateSystemMode.DrawingPlane;
+            set => FixedCoordinateSystem = value ? CoordinateSystemMode.DrawingPlane : CoordinateSystemMode.Global;
+        }
+        /// <summary>
+        /// The coordinate system currently used by this entry (see <see cref="ICoordinateSystemEntry"/>).
+        /// </summary>
+        public CoordinateSystemMode CoordinateSystem => FixedCoordinateSystem ?? CoordinateSystemSetting.GetMode(Frame);
+        // Angles are always measured in the drawing plane (or planeForAngle), so there is nothing to switch.
+        bool ICoordinateSystemEntry.CoordinateSystemSwitchable => !FixedCoordinateSystem.HasValue && !isAngle;
         public bool IsAngle
         {
             get
@@ -425,7 +432,12 @@ namespace CADability.UserInterface
             SelectionChangedEvent?.Invoke(this, true);
             base.Selected(previousSelected);
         }
-        public override PropertyEntryType Flags => base.Flags | PropertyEntryType.HasSubEntries;
+        public override PropertyEntryType Flags => base.Flags | PropertyEntryType.HasSubEntries | (isAngle ? 0 : PropertyEntryType.CoordinateSystem);
+        public override void ButtonClicked(PropertyEntryButton button)
+        {
+            if (button == PropertyEntryButton.coordinateSystem) ToggleCoordinateSystem();
+            else base.ButtonClicked(button);
+        }
         public override IPropertyEntry[] SubItems
         {
             get
@@ -569,21 +581,26 @@ namespace CADability.UserInterface
 
         private GeoVector LocalToGlobal(GeoVector v)
         {
-            if (displayCoordinateSystem == DisplayCoordinateSystem.local && !alwaysAbsoluteCoordinateSystem)
+            if (CoordinateSystem == CoordinateSystemMode.DrawingPlane)
             {
-                drawingPlane = Frame.ActiveView.Projection.DrawingPlane;
+                drawingPlane = CoordinateSystemSetting.GetPlane(Frame, CoordinateSystemMode.DrawingPlane);
                 v = drawingPlane.ToGlobal(v);
             }
             return v;
         }
         private GeoVector GlobalToLocal(GeoVector p)
         {
-            if (displayCoordinateSystem == DisplayCoordinateSystem.local && !alwaysAbsoluteCoordinateSystem)
+            if (CoordinateSystem == CoordinateSystemMode.DrawingPlane)
             {
-                Plane drawingPlane = Frame.ActiveView.Projection.DrawingPlane;
-                return drawingPlane.ToLocal(p);
+                return CoordinateSystemSetting.GetPlane(Frame, CoordinateSystemMode.DrawingPlane).ToLocal(p);
             }
             return p;
+        }
+        private void ToggleCoordinateSystem()
+        {
+            if (FixedCoordinateSystem.HasValue || isAngle) return;
+            CoordinateSystemSetting.Toggle(Frame);
+            propertyPage?.Refresh(this);
         }
 
 
@@ -603,6 +620,12 @@ namespace CADability.UserInterface
                     return true;
                 case "MenuId.Vector.DirectionTwoPoints":
                     Frame.SetAction(new CADability.Actions.ConstructDirectionTwoPoints(this));
+                    return true;
+                case "MenuId.CoordinateSystem.Global":
+                    if (CoordinateSystem != CoordinateSystemMode.Global) ToggleCoordinateSystem();
+                    return true;
+                case "MenuId.CoordinateSystem.DrawingPlane":
+                    if (CoordinateSystem != CoordinateSystemMode.DrawingPlane) ToggleCoordinateSystem();
                     return true;
                 case "MenuId.Vector.NameVariable":
                     Frame.Project.SetNamedValue(null, GetGeoVector());
@@ -640,6 +663,14 @@ namespace CADability.UserInterface
             {
                 case "MenuId.Vector.ModifyWithMouse":
                     CommandState.Enabled = (ModifyWithMouse != null);
+                    return true;
+                case "MenuId.CoordinateSystem.Global":
+                    CommandState.Checked = CoordinateSystem == CoordinateSystemMode.Global;
+                    CommandState.Enabled = !FixedCoordinateSystem.HasValue && !isAngle;
+                    return true;
+                case "MenuId.CoordinateSystem.DrawingPlane":
+                    CommandState.Checked = CoordinateSystem == CoordinateSystemMode.DrawingPlane;
+                    CommandState.Enabled = !FixedCoordinateSystem.HasValue && !isAngle;
                     return true;
             }
             return false;

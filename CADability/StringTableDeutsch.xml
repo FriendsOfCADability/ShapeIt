@@ -2586,6 +2586,22 @@
 		<label>Anzeige</label>
 		<info>Anzeigenformat des Winkels (z.B. Nachkommastellen)</info>
 	</data>
+	<data name="MenuId.CoordinateSystem.Global">
+		<label>Globales Koordinatensystem</label>
+		<info>Koordinaten im absoluten, globalen Koordinatensystem anzeigen und eingeben</info>
+	</data>
+	<data name="MenuId.CoordinateSystem.DrawingPlane">
+		<label>Koordinatensystem der Zeichenebene</label>
+		<info>Koordinaten im Koordinatensystem der Zeichenebene anzeigen und eingeben</info>
+	</data>
+	<data name="CoordinateSystem.Badge.Global">
+		<label>G</label>
+		<info>Globales Koordinatensystem (Klick: auf Zeichenebene umschalten)</info>
+	</data>
+	<data name="CoordinateSystem.Badge.DrawingPlane">
+		<label>E</label>
+		<info>Koordinatensystem der Zeichenebene (Klick: auf global umschalten)</info>
+	</data>
 	<data name="MenuId.Point.FormatSettings">
 		<label>Anzeige</label>
 		<info>Anzeigenformat des Punktes (Nachkommastellen...)</info>

@@ -82,7 +82,9 @@ namespace CADability.Avalonia
                     var state = new CommandState();
                     def.Target.OnUpdateCommand(def.ID, state);
                     mi.IsEnabled = state.Enabled;
-                    mi.IsChecked = state.Checked;
+                    // ToggleType must be set for IsChecked to render the checkmark in Avalonia
+                    mi.ToggleType = state.Checked || state.Radio ? MenuItemToggleType.CheckBox : MenuItemToggleType.None;
+                    mi.IsChecked = state.Checked || state.Radio;
                 }
             }
         }

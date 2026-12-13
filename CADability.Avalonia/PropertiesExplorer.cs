@@ -233,6 +233,10 @@ public class PropertiesExplorer : UserControl, IControlCenter
                     HandleEditingEnterOrTab(titleId, isTab: true, e.KeyModifiers);
                     e.Handled = true;
                     break;
+                case Key.L when e.KeyModifiers == KeyModifiers.Control:
+                    // Ctrl+L: switch between global and drawing plane coordinates while editing
+                    if (ToggleCoordinateSystemWhileEditing(titleId)) e.Handled = true;
+                    break;
             }
         };
         floatingTb.TextChanged += (_, _) =>
@@ -568,6 +572,23 @@ public class PropertiesExplorer : UserControl, IControlCenter
         string newValue = tb.Text ?? "";
         bool   modified = _editUserModified;
         entry.EndEdit(aborted, modified, newValue);
+    }
+
+    /// <summary>
+    /// Switches the coordinate system (global / drawing plane) of the entry being edited. Text the user
+    /// already typed is committed first, so it is interpreted in the system that was shown while typing;
+    /// then the editor is reopened with the coordinates converted to the new system.
+    /// </summary>
+    private bool ToggleCoordinateSystemWhileEditing(string titleId)
+    {
+        if (!_tabs.TryGetValue(titleId, out var te)) return false;
+        if (_editingEntry is not ICoordinateSystemEntry { CoordinateSystemSwitchable: true }) return false;
+        var entry = _editingEntry;
+        HideTextBox(titleId, aborted: false);
+        entry.ButtonClicked(PropertyEntryButton.coordinateSystem);
+        te.Control.InvalidateVisual();
+        te.Control.ShowInputForCurrentSelection();
+        return true;
     }
 
     /// <summary>
