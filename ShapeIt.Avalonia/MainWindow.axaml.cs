@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CADability;
 using CADability.Avalonia;
@@ -23,11 +25,17 @@ public partial class MainWindow : Window, ICommandHandler
     // Checkable "View → Toolbars → Large icons" entry.
     private MenuItem? largeIconsItem;
     private Separator? largeIconsSeparator; // the check items of the toolbars stand above it
+    // Shortcuts of the main menu (e.g. Ctrl+Z, Ctrl+S, F2). Avalonia only displays MenuItem.InputGesture,
+    // so OnShortcutKeyDown executes them (WinForms menus do this by themselves).
+    private readonly System.Collections.Generic.List<(KeyGesture gesture, MenuWithHandler command)> menuShortcuts = new();
 
     public MainWindow()
     {
         InitializeComponent();
         Title = AppVersion.Title(); // the XAML only has "ShapeIt"; show the version right away
+        // Bubbling and not for handled events: a focused TextBox keeps its Ctrl+C/V/X/Z, and keys the canvas
+        // or the property grid consumed (e.g. Delete / Ctrl+C for the selected objects) never reach the menu.
+        AddHandler(KeyDownEvent, OnShortcutKeyDown, RoutingStrategies.Bubble);
         // Defer initialisation until the visual tree (including CadControl) is fully
         // loaded so that the OpenGL surface and all named controls are accessible.
         Dispatcher.UIThread.Post(Initialize, DispatcherPriority.Loaded);
@@ -183,6 +191,7 @@ public partial class MainWindow : Window, ICommandHandler
     private void BuildMenu(Menu menu, MenuWithHandler[] items)
     {
         menu.Items.Clear();
+        menuShortcuts.Clear();
         foreach (var mwh in items)
         {
             if (mwh.SubMenus is { Length: > 0 })
@@ -310,6 +319,12 @@ public partial class MainWindow : Window, ICommandHandler
 
             var item = new TriangleMenuItem { Header = mwh.Text ?? mwh.ID, Tag = mwh };
 
+            if (!string.IsNullOrEmpty(mwh.Shortcut) && MenuManager.TryParseShortcut(mwh.Shortcut, out var gesture) && gesture != null)
+            {
+                item.InputGesture = gesture; // only displayed, executed by OnShortcutKeyDown
+                if (mwh.SubMenus is not { Length: > 0 }) menuShortcuts.Add((gesture, mwh));
+            }
+
             // Attach the command's icon (same source as the toolbar dropdowns and
             // context menus). LoadMenuIcon returns null when no icon exists.
             var icon = MenuManager.LoadMenuIcon(mwh.ID);
@@ -331,6 +346,24 @@ public partial class MainWindow : Window, ICommandHandler
             }
 
             parent.Items.Add(item);
+        }
+    }
+
+    /// <summary>
+    /// Executes the main menu command whose shortcut matches the key, if the command is enabled
+    /// (the same check as when the menu is opened, see <see cref="UpdateMenuItems"/>).
+    /// </summary>
+    private void OnShortcutKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || cadFrame == null) return;
+        foreach (var (gesture, command) in menuShortcuts)
+        {
+            if (!gesture.Matches(e)) continue;
+            var state = new CommandState();
+            cadFrame.OnUpdateCommand(command.ID, state);
+            if (state.Enabled) command.Target?.OnCommand(command.ID);
+            e.Handled = true; // a disabled command consumes its shortcut as well
+            return;
         }
     }
 
