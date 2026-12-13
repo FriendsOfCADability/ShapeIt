@@ -51,6 +51,7 @@ namespace ShapeIt
             selectSolid = new GeoObjectInput("SelectSolid.Solid");
             selectSolid.MultipleInput = false;
             selectSolid.FacesOnly = false;
+            selectSolid.SortByDepth = true; // take the frontmost solid under the cursor, not an arbitrary hidden one
             selectSolid.Optional = false;
             selectSolid.MouseOverGeoObjectsEvent += new GeoObjectInput.MouseOverGeoObjectsDelegate(OnMouseOverSolid);
             actionInputs.Add(selectSolid);

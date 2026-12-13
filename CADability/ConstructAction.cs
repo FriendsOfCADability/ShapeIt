@@ -4976,7 +4976,42 @@ namespace CADability.Actions
             public bool FacesOnly = false;
             public bool Points = false;
             public bool MultipleInput;
+            /// <summary>
+            /// true: the objects passed to <see cref="MouseOverGeoObjectsEvent"/> are sorted front to back,
+            /// i.e. by the distance at which the pick ray through the cursor hits them. Objects that the ray
+            /// misses (e.g. found only by an edge close to the cursor) come last, in their original order.
+            /// false (default): the objects come in no particular order.
+            /// </summary>
+            public bool SortByDepth = false;
             public Point currentMousePoint;
+            /// <summary>
+            /// Sorts the picked objects by the distance at which the pick ray through the mouse position hits them,
+            /// nearest first. Objects not hit by the ray keep their relative order at the end (stable sort).
+            /// </summary>
+            private static IGeoObject[] SortFrontToBack(IGeoObject[] objects, Point mousePoint, IView vw)
+            {
+                if (vw?.Projection == null || vw.Model == null) return objects;
+                Projection.PickArea area = vw.Projection.GetPickSpace(new Rectangle(mousePoint.X - 5, mousePoint.Y - 5, 10, 10));
+                if (area == null) return objects;
+                double precision = vw.Model.displayListPrecision;
+                double[] depth = new double[objects.Length];
+                int[] index = new int[objects.Length];
+                for (int i = 0; i < objects.Length; i++)
+                {
+                    index[i] = i;
+                    depth[i] = objects[i].Position(area.FrontCenter, area.Direction, precision);
+                    if (double.IsNaN(depth[i])) depth[i] = double.MaxValue;
+                }
+                // Array.Sort is not stable, so break ties by the original index
+                Array.Sort(index, (a, b) =>
+                {
+                    int cmp = depth[a].CompareTo(depth[b]);
+                    return cmp != 0 ? cmp : a.CompareTo(b);
+                });
+                IGeoObject[] res = new IGeoObject[objects.Length];
+                for (int i = 0; i < index.Length; i++) res[i] = objects[index[i]];
+                return res;
+            }
             private IGeoObject[] geoObjects;
             private IGeoObject selectedGeoObject;
             /// <summary>
@@ -5134,6 +5169,7 @@ namespace CADability.Actions
                 if (MouseOverGeoObjectsEvent != null)
                 {
                     IGeoObject[] underCursor = (IGeoObject[])c.ToArray(typeof(IGeoObject));
+                    if (SortByDepth && underCursor.Length > 1) underCursor = SortFrontToBack(underCursor, MousePoint, vw);
                     bool next = MouseOverGeoObjectsEvent(this, underCursor, mouseState == MouseState.ClickUp);
                     if (constructAction.AutoCursor)
                     {
