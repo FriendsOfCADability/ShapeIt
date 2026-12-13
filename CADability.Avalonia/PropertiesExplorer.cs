@@ -827,8 +827,16 @@ public class PropertiesExplorer : UserControl, IControlCenter
                 break;
         }
 
-        // Forward unhandled keys to the active PropertyPageControl for shortcut matching.
-        // Mirrors Forms.NET8 PropertiesExplorer: (ActivePropertyPage as PropertyPage)?.PreProcessKeyDown(e)
+        // Mirrors Forms.NET8 PropertiesExplorer: (ActivePropertyPage as PropertyPage)?.PreProcessKeyDown(e).
+        // The entries of the page get the key first: they execute their shortcuts (not only select them)
+        // and handle Delete / Ctrl+C for the selected objects.
+        if (!ev.Handled && !ev.SuppressKeyPress)
+        {
+            te.Page.PreProcessKeyDown(ev);
+            if (ev.SuppressKeyPress) ev.Handled = true;
+        }
+
+        // Forward still unhandled keys to the active PropertyPageControl for shortcut matching.
         if (!ev.Handled && !ev.SuppressKeyPress)
         {
             int vk = (int)ev.KeyData & 0x0FFFF;

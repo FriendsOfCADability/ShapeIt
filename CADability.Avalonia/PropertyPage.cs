@@ -196,7 +196,15 @@ public class PropertyPage : IPropertyPage
         return false;
     }
 
-    public event PreProcessKeyDown OnPreProcessKeyDown { add { } remove { } }
+    /// <summary>
+    /// Keystrokes forwarded from the frame to the active page (mirrors WinForms PropertyPage.PreProcessKeyDown):
+    /// the entries of this page (e.g. ShapeIt's ModellingPropertyEntries) handle Delete, Ctrl+C and their shortcuts here.
+    /// </summary>
+    public event PreProcessKeyDown? OnPreProcessKeyDown;
+    /// <summary>
+    /// Raises <see cref="OnPreProcessKeyDown"/>, called by <see cref="PropertiesExplorer.PreProcessKeyDown"/>.
+    /// </summary>
+    internal void PreProcessKeyDown(CADability.Substitutes.KeyEventArgs e) => OnPreProcessKeyDown?.Invoke(e);
     public event SelectionChanged OnSelectionChanged { add { } remove { } }
 
     internal void SelectNextPropertyEntry(bool forward)

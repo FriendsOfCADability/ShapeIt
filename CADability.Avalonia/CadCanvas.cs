@@ -356,7 +356,7 @@ public class CadCanvas : OpenGlControlBase, ICanvas, IModifierKeyProvider
     /// Covers every key used in <see cref="FrameImpl.PreProcessKeyDown"/> and in
     /// the property-entry shortcut format <c>[[modifier key]]</c>.
     /// </summary>
-    private static int AvaloniaKeyToVk(Key key)
+    internal static int AvaloniaKeyToVk(Key key)
     {
         switch (key)
         {

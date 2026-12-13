@@ -1215,10 +1215,32 @@ public class PropertyPageControl : Control
             }
         }
 
+        bool alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+
+        // Delete, F-keys and Ctrl/Alt combinations go through the frame, as they do when the canvas
+        // has the focus (mirrors WinForms CadForm.ProcessCmdKey, which preprocesses them whatever
+        // control has the focus): the active action gets Delete first, then the property page entries
+        // (e.g. Delete / Ctrl+C for the selected objects). A floating TextBox never gets here with
+        // these keys, it handles Delete and Ctrl+C itself.
+        if (!e.Handled && (e.Key == Key.Delete || (e.Key >= Key.F1 && e.Key <= Key.F24) || ctrl || alt)
+            && _page.Frame is FrameImpl frame)
+        {
+            int vk = CadCanvas.AvaloniaKeyToVk(e.Key);
+            if (vk != 0)
+            {
+                int mods = 0;
+                if (ctrl)  mods |= 0x20000; // Keys.Control
+                if (shift) mods |= 0x10000; // Keys.Shift
+                if (alt)   mods |= 0x40000; // Keys.Alt
+                var subArgs = new CADability.Substitutes.KeyEventArgs((CADability.Substitutes.Keys)(vk | mods));
+                frame.PreProcessKeyDown(subArgs);
+                if (subArgs.Handled || subArgs.SuppressKeyPress) e.Handled = true;
+            }
+        }
+
         // Check if any visible entry claims this key as a shortcut
         if (!e.Handled)
         {
-            bool alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
             foreach (var entry in _entries)
             {
                 if (!entry.Flags.HasFlag(PropertyEntryType.Shortcut)) continue;

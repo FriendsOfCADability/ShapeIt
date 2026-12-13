@@ -28,20 +28,14 @@ namespace ShapeIt
         /// (e.g. a face or a feature), instead of doing nothing.
         /// </summary>
         public bool DragCopies { get; }
-        /// <summary>
-        /// The entry handles the delete key itself (e.g. a face of a solid, which asks the user before it destroys the solid),
-        /// so "Delete" is available, although <see cref="Modify"/> is empty.
-        /// </summary>
-        public bool EntryDeletes { get; }
         /// <summary>True, when the "Delete" command can do something with these targets.</summary>
-        public bool CanDelete => Modify.Count > 0 || EntryDeletes;
+        public bool CanDelete => Modify.Count > 0;
 
-        public SelectionTargets(IEnumerable<IGeoObject> modify, IEnumerable<IGeoObject> copy, bool dragCopies = false, bool entryDeletes = false)
+        public SelectionTargets(IEnumerable<IGeoObject> modify, IEnumerable<IGeoObject> copy, bool dragCopies = false)
         {
             Modify = new GeoObjectList(modify);
             Copy = new GeoObjectList(copy);
             DragCopies = dragCopies;
-            EntryDeletes = entryDeletes;
             System.Diagnostics.Debug.Assert(Modify.All(IsFreeModelObject));
         }
 
@@ -52,11 +46,11 @@ namespace ShapeIt
         /// Targets for the provided objects: they may be modified, if they all reside directly in the model,
         /// otherwise they may only be copied.
         /// </summary>
-        public static SelectionTargets For(IEnumerable<IGeoObject> objects, bool dragCopies = false, bool entryDeletes = false)
+        public static SelectionTargets For(IEnumerable<IGeoObject> objects, bool dragCopies = false)
         {
             List<IGeoObject> list = objects.Where(go => go != null).ToList();
-            if (list.Count > 0 && list.All(IsFreeModelObject)) return new SelectionTargets(list, list, false, entryDeletes);
-            return new SelectionTargets(new IGeoObject[0], list, dragCopies, entryDeletes);
+            if (list.Count > 0 && list.All(IsFreeModelObject)) return new SelectionTargets(list, list, false);
+            return new SelectionTargets(new IGeoObject[0], list, dragCopies);
         }
 
         /// <summary>

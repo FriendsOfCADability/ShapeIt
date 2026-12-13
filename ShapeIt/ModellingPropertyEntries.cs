@@ -607,11 +607,11 @@ namespace ShapeIt
         }
 
         /// <summary>
-        /// The delete key in the view (see <see cref="SelectAction.OnDelete"/>): the same as the "Delete" command.
+        /// The delete key (see <see cref="SelectAction.OnDelete"/>), see <see cref="ProcessEditKey"/>.
         /// </summary>
         internal bool OnDeleteKey()
         {
-            return modelligIsActive && DeleteSelection();
+            return ProcessEditKey(new KeyEventArgs(Keys.Delete));
         }
 
         internal bool OnEscape()
@@ -1128,7 +1128,6 @@ namespace ShapeIt
                     multipleCurves.Targets = SelectionTargets.For(curves.Cast<IGeoObject>());
                     multipleCurves.Label = StringTable.GetFormattedString("MultipleCurves.Properties", curves.Count);
                     GeoObjectList select = Helper.ThickCurvesFromCurves(curves);
-                    GeoObjectList capturedCurves = new GeoObjectList(curves);
                     multipleCurves.IsSelected = (selected, frame) =>
                     {
                         feedback.Clear();
@@ -1138,17 +1137,6 @@ namespace ShapeIt
                         }
                         feedback.Refresh();
                         return true;
-                    };
-                    multipleCurves.TestShortcut = (shortcut) =>
-                    {
-                        if (shortcut == Keys.Delete)
-                        {
-                            feedback.Clear();
-                            cadFrame.ActiveView.Model.Remove(capturedCurves);
-                            Clear();
-                            return true;
-                        }
-                        return false;
                     };
                     multipleCurves.Add(GetCurvesProperties(curves.ToList(), vw));
                     foreach (ICurve crv in curves)
@@ -1911,16 +1899,6 @@ namespace ShapeIt
             if ((curve as IGeoObject).Owner is Model)
             {
                 SelectEntry modifyMenu = ModifyMenu(new IGeoObject[] { curve as IGeoObject });
-                curveMenus.TestShortcut = (key) =>
-                {
-                    if (key == Keys.Delete)
-                    {
-                        cadFrame.ActiveView.Model.Remove(curve as IGeoObject);
-                        Clear();
-                        return true;
-                    }
-                    return false;
-                };
                 curveMenus.Add(modifyMenu);
                 IPropertyEntry curveProperties = (curve as IGeoObject).GetShowProperties(cadFrame);
                 curveProperties.Label = StringTable.GetString("Object.Properties", StringTable.Category.label);
@@ -2092,16 +2070,6 @@ namespace ShapeIt
             if ((text as IGeoObject).Owner is Model)
             {
                 SelectEntry modifyMenu = ModifyMenu(new IGeoObject[] { text });
-                textMenus.TestShortcut = (key) =>
-                {
-                    if (key == Keys.Delete)
-                    {
-                        cadFrame.ActiveView.Model.Remove(text as IGeoObject);
-                        Clear();
-                        return true;
-                    }
-                    return false;
-                };
                 textMenus.Add(modifyMenu);
                 IPropertyEntry textProperties = (text as IGeoObject).GetShowProperties(cadFrame);
                 textProperties.Label = StringTable.GetString("Object.Properties", StringTable.Category.label);
@@ -2196,23 +2164,6 @@ namespace ShapeIt
                 feedback.Refresh();
                 return true;
             };
-            modifyMenu.TestShortcut = (key) =>
-            {   // directly delete the selected object
-                if (key == Keys.Delete && AllFreeModelObjects(capturedList))
-                {
-                    using (cadFrame.Project.Undo.UndoFrame)
-                    {
-                        foreach (IGeoObject go in capturedList)
-                        {
-                            cadFrame.ActiveView.Model.Remove(go);
-                        }
-                    }
-                    Clear();
-                    return true;
-                }
-                return false;
-            };
-
             MenuWithHandler move = new MenuWithHandler("MenuId.Object.Move");
             move.OnCommand = (e) =>
             {
@@ -2319,17 +2270,7 @@ namespace ShapeIt
             if (sld.Owner is Model)
             {   // switch to selection tab and use "old" modification functions like move and delete
                 solidMenus.Add(ModifyMenu(new IGeoObject[] { sld }));
-                // here we process the delete key!
-                solidMenus.TestShortcut = (key) =>
-                {
-                    if (key == Keys.Delete)
-                    {
-                        cadFrame.ActiveView.Model.Remove(sld);
-                        Clear();
-                        return true;
-                    }
-                    return false;
-                };
+                // the delete key is processed by ProcessEditKey with the Targets of this entry
                 IPropertyEntry solidProperties = sld.GetShowProperties(cadFrame);
                 solidProperties.Label = StringTable.GetString("Object.Properties", StringTable.Category.label);
                 solidMenus.Add(solidProperties);
@@ -2909,8 +2850,8 @@ namespace ShapeIt
 
             // faceEntry: a simple group entry, which contains all face modelling menus
             SelectEntry faceEntries = new SelectEntry("MenuId.Face", true); // only handles selection
-            // a free face may be modified, a face of a shell is only copied (also when dragged); the delete key is handled below
-            faceEntries.Targets = SelectionTargets.For(faces, dragCopies: true, entryDeletes: true);
+            // a free face (or the hatch it belongs to) may be modified, a face of a shell is only copied (also when dragged)
+            faceEntries.Targets = SelectionTargets.For(faces.Select(f => f.Owner is Hatch h && h.Owner is Model ? h : (IGeoObject)f).Distinct(), dragCopies: true);
             IPropertyEntry faceProperties = fc.GetShowProperties(cadFrame);
             faceProperties.Label = StringTable.GetString("Object.Properties", StringTable.Category.label);
             faceEntries.Add(faceProperties);
@@ -2925,56 +2866,9 @@ namespace ShapeIt
                 return true;
             };
 
-            faceEntries.TestShortcut = (key) =>
-            {
-                if (key == Keys.Delete)
-                {
-                    if (fc.Owner is Model)
-                    {
-                        fc.Owner.Remove(fc);
-                        Clear();
-                    }
-                    else if (fc.Owner is Hatch hatch && hatch.Owner is Model)
-                    {
-                        hatch.Owner.Remove(hatch);
-                        Clear();
-                    }
-                    else if (fc.Owner is Shell shell)
-                    {
-                        if (shell.Owner is Solid sld)
-                        {
-                            string ask = StringTable.GetString("Message.DestroySolid");
-                            if (cadFrame.UIService.ShowMessageBox(ask, "ShapeIt", CADability.Substitutes.MessageBoxButtons.YesNo) == CADability.Substitutes.DialogResult.Yes)
-                            {
-                                IGeoObjectOwner owner = sld.Owner; // usually the model
-                                owner.Remove(sld);
-                                Shell sh = sld.Shells[0]; // use a clone to prevent ownership problems
-                                Dictionary<Edge, Edge> clonedEdges = new Dictionary<Edge, Edge>();
-                                Dictionary<Vertex, Vertex> clonedVertices = new Dictionary<Vertex, Vertex>();
-                                Dictionary<Face, Face> clonedFaces = new Dictionary<Face, Face>();
-                                Shell cloned = sh.Clone(clonedEdges, clonedVertices, clonedFaces);
-                                List<Face> toRemove = new List<Face>();
-                                foreach (Face f in faces) { toRemove.Add(clonedFaces[f]); }
-                                cloned.AddAndRemoveFaces(new Face[0], toRemove);
-                                owner.Add(cloned);
-                                Clear();
-                            }
-                        }
-                        else
-                        {
-                            shell.AddAndRemoveFaces(new Face[0], faces);
-                            Clear();
-                        }
-                    }
-                    return true;
-                }
-                return false;
-            };
-
             if (fc.Owner is Model)
             {
                 faceEntries.Add(ModifyMenu(new IGeoObject[] { fc }));
-                // here we process the delete key!
             }
 
 
@@ -3918,9 +3812,19 @@ namespace ShapeIt
         /// <param name="keyEventArgs"></param>
         private void OnPreProcessKeyDown(KeyEventArgs keyEventArgs)
         {
+            if (ProcessEditKey(keyEventArgs))
+            {
+                keyEventArgs.Handled = true;
+                keyEventArgs.SuppressKeyPress = true;
+                return;
+            }
             if (propertyPage.GetCurrentSelection() is IHandleKey handleKey)
             {   // the selected item has priority to handle the keystroke
-                if (handleKey.HandleKeyCommand(keyEventArgs)) keyEventArgs.SuppressKeyPress = true;
+                if (handleKey.HandleKeyCommand(keyEventArgs))
+                {
+                    keyEventArgs.Handled = true;
+                    keyEventArgs.SuppressKeyPress = true;
+                }
             }
             if (!keyEventArgs.SuppressKeyPress)
             {
@@ -4522,7 +4426,7 @@ namespace ShapeIt
 
         /// <summary>
         /// Executes the "Delete" command: the focused entry or its parents up to the entry, which declares the targets,
-        /// may handle the delete key themselves (e.g. a face of a solid asks, whether the solid should be destroyed).
+        /// may handle the delete key themselves (an entry showing "[[Del]]" as its shortcut, e.g. "Remove" of a feature).
         /// Otherwise the free model objects of the targets are removed from the model.
         /// </summary>
         /// <returns>true, if something was deleted or the deletion was handled by an entry</returns>
@@ -4537,14 +4441,85 @@ namespace ShapeIt
             }
             GeoObjectList toDelete = ResolveTargets().Modify;
             if (toDelete.Count == 0) return false;
+            RemoveFromModel(toDelete);
+            return true;
+        }
+
+        /// <summary>
+        /// Removes the free model objects <paramref name="objects"/> from their model (one undo step) and clears the selection.
+        /// </summary>
+        private void RemoveFromModel(GeoObjectList objects)
+        {
             using (cadFrame.Project.Undo.UndoFrame)
             {
-                foreach (IGeoObject go in toDelete)
+                foreach (IGeoObject go in objects)
                 {
                     if (go.Owner is Model model) model.Remove(go);
                 }
             }
             Clear();
+        }
+
+        private enum EditKey { None, Delete, Copy, Cut }
+
+        private static EditKey GetEditKey(Keys keyData)
+        {
+            Keys code = (Keys)((int)keyData & 0xFFFF);
+            Keys modifiers = keyData & (Keys.Control | Keys.Shift | Keys.Alt);
+            if (code == Keys.Delete && modifiers == Keys.None) return EditKey.Delete;
+            if (code == Keys.C && modifiers == Keys.Control) return EditKey.Copy;
+            if (code == Keys.X && modifiers == Keys.Control) return EditKey.Cut;
+            return EditKey.None;
+        }
+
+        /// <summary>
+        /// The objects the Delete key, Ctrl+C and Ctrl+X apply to. Unlike <see cref="ResolveTargets"/> (used by the menu commands)
+        /// only the focused entry itself counts, its parents are not considered:
+        /// <list type="bullet">
+        /// <item>no entry has the focus: all selected objects</item>
+        /// <item>an entry of objects has the focus (e.g. "2 solids" or a single "solid" inside of it): its objects</item>
+        /// <item>any other entry, e.g. a property of an object or a menu entry: nothing</item>
+        /// </list>
+        /// </summary>
+        private SelectionTargets KeyTargets()
+        {
+            IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
+            if (pe == null || pe == this) return SelectionTargets.For(currentlySelected);
+            if (pe is SelectEntry se && se.Targets != null) return se.Targets;
+            return SelectionTargets.None;
+        }
+
+        /// <summary>
+        /// Handles the Delete key, Ctrl+C and Ctrl+X for the objects of the focused entry (see <see cref="KeyTargets"/>).
+        /// Only free model objects are deleted, copied or cut: for a face or an edge of a solid nothing happens, without asking.
+        /// When there are no such objects, a visible entry, which shows this key as its shortcut (e.g. "Remove [[Del]]" of a feature), executes it.
+        /// </summary>
+        /// <returns>true, if the key was consumed, also when nothing was done: then no other handler (e.g. a menu shortcut)
+        /// applies it to other objects</returns>
+        private bool ProcessEditKey(KeyEventArgs keyEventArgs)
+        {
+            EditKey editKey = GetEditKey(keyEventArgs.KeyData);
+            if (editKey == EditKey.None) return false;
+            if (!modelligIsActive || propertyPage == null || currentlySelected.Count == 0) return false;
+            GeoObjectList targets = KeyTargets().Modify;
+            if (targets.Count > 0)
+            {
+                switch (editKey)
+                {
+                    case EditKey.Copy:
+                        cadFrame.UIService.SetClipboardData(targets, true);
+                        break;
+                    case EditKey.Cut:
+                        cadFrame.UIService.SetClipboardData(targets, true);
+                        RemoveFromModel(targets);
+                        break;
+                    case EditKey.Delete:
+                        RemoveFromModel(targets);
+                        break;
+                }
+                return true;
+            }
+            ProcessShortcut(this, keyEventArgs);
             return true;
         }
 
