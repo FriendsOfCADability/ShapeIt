@@ -25,6 +25,8 @@ namespace ShapeIt
         public Rectangle selectionRectangle = Rectangle.Empty;
         public List<IHotSpot> hotSpots = new List<IHotSpot>();
         public IHotSpot selectedHotSpot;
+        public bool HideHotSpots; // while a hotspot is dragged, the hotspots would hide what is under the cursor
+
         private IPaintTo3DList frontFacesDisplayList = null;
         private IPaintTo3DList backFacesDisplayList = null;
         private IPaintTo3DList shadowFacesDisplayList = null;
@@ -401,11 +403,13 @@ namespace ShapeIt
             // remain visible on top of a thick highlighted curve.
             PaintToSelect.PushState();
             PaintToSelect.UseZBuffer(false);
-            foreach (IHotSpot hsp in hotSpots)
+            // the selected hotspot (the one of the focused property entry) is only shown, when it is one of the
+            // displayed hotspots, and painted last, so that it is on top of the others
+            foreach (IHotSpot hsp in HideHotSpots ? new List<IHotSpot>() : hotSpots)
             {
-                PaintHotspot(PaintToSelect, view.Projection.ProjectF(hsp.GetHotspotPosition()), hsp == selectedHotSpot);
+                if (hsp != selectedHotSpot) PaintHotspot(PaintToSelect, view.Projection.ProjectF(hsp.GetHotspotPosition()), false);
             }
-            if (selectedHotSpot != null && !hotSpots.Contains(selectedHotSpot))
+            if (!HideHotSpots && selectedHotSpot != null && hotSpots.Contains(selectedHotSpot))
             {
                 PaintHotspot(PaintToSelect, view.Projection.ProjectF(selectedHotSpot.GetHotspotPosition()), true);
             }
@@ -413,15 +417,17 @@ namespace ShapeIt
         }
 
         /// <summary>
-        /// Paints a hotspot as a filled square with an outline in the handle color. A selected hotspot is filled
-        /// with the handle color, the others with white.
+        /// Paints a hotspot as a filled square with an outline in the handle color. The others are filled with white,
+        /// the selected hotspot is larger and filled with the handle color, so it can be distinguished even on
+        /// low resolution screens, where the small white square hardly shows.
         /// </summary>
         private void PaintHotspot(IPaintTo3D paintTo3D, PointF pf, bool selected)
         {
             int x = (int)pf.X, y = (int)pf.Y;
+            int size = selected ? handleSize + 2 : handleSize;
             paintTo3D.SetColor(selected ? handleColor : Color.White);
-            paintTo3D.FillRect2D(new PointF(x - handleSize, y - handleSize), new PointF(x + handleSize + 1, y + handleSize + 1));
-            PaintTo3D.PaintHandle(paintTo3D, pf, handleSize, handleColor);
+            paintTo3D.FillRect2D(new PointF(x - size, y - size), new PointF(x + size + 1, y + size + 1));
+            PaintTo3D.PaintHandle(paintTo3D, pf, size, handleColor);
         }
     }
 }

@@ -352,6 +352,12 @@ namespace ShapeIt
         /// <param name="oldActiveAction">the action, which has been removed, null when the SelectAction has been set</param>
         internal void ShowOnActionPage(CADability.Actions.Action? oldActiveAction)
         {
+            if (isHotspotMoving)
+            {   // the hotspot has been released: show the hotspots again
+                isHotspotMoving = false;
+                feedback.HideHotSpots = false;
+                feedback.Refresh();
+            }
             IPropertyPage? pp = cadFrame.ControlCenter.GetPropertyPage("Action");
             if (pp == null) return;
             if (propertyPage == null) // not yet on the page (it stays there while a hotspot is dragged)
@@ -381,6 +387,11 @@ namespace ShapeIt
         {
             string? newId = newActiveAction?.GetID();
             bool leaveOnPage = isHotspotMoving || (newId != null && newId.Contains("[LeaveSelectProperties]"));
+            if (isHotspotMoving)
+            {   // the hotspots would hide what is under the cursor, e.g. the point to snap to, while the hotspot is dragged
+                feedback.HideHotSpots = true;
+                feedback.Refresh();
+            }
             if (leaveOnPage) return; // the hotspot action modifies the selected object, which is shown with its properties
             if (!(newActiveAction is IIntermediateConstruction))
             {
@@ -2068,6 +2079,7 @@ namespace ShapeIt
                     break;
                 case HotspotChangeMode.Invisible:
                     activeHotspots.Remove(sender);
+                    if (selectedHotspot == sender) selectedHotspot = null;
                     break;
                 case HotspotChangeMode.Selected:
                     selectedHotspot = sender;
@@ -2079,6 +2091,8 @@ namespace ShapeIt
                     break;
             }
             feedback.hotSpots = activeHotspots.ToList();
+            // the hotspot of the focused property entry is displayed differently
+            feedback.selectedHotSpot = selectedHotspot;
             feedback.Refresh();
         }
 
