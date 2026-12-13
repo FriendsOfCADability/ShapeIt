@@ -1076,8 +1076,8 @@ namespace ShapeIt
                 {
                     feedback.Clear();
                     if (selected)
-                    {
-                        feedback.ShadowFaces.AddRange(select);
+                    {   // several objects are shown green, like several faces or solids
+                        feedback.FrontFaces.AddRange(select);
                     }
                     feedback.Refresh();
                     return true;
@@ -1132,8 +1132,8 @@ namespace ShapeIt
                     {
                         feedback.Clear();
                         if (selected)
-                        {
-                            feedback.ShadowFaces.AddRange(select);
+                        {   // several objects are shown green, like several faces or solids
+                            feedback.FrontFaces.AddRange(select);
                         }
                         feedback.Refresh();
                         return true;
@@ -1889,8 +1889,9 @@ namespace ShapeIt
             {
                 feedback.Clear();
                 if (selected)
-                {
-                    feedback.ShadowFaces.Add(curve as IGeoObject);
+                {   // a single curve is shown as thick yellow line, like a single edge. The thick clone is made here,
+                    // not in advance, so it reflects changes made to the curve in its properties
+                    feedback.ShadowFaces.AddRange(Helper.ThickCurvesFromCurves(new ICurve[] { curve }));
                 }
                 feedback.Refresh();
 
