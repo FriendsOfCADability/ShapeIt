@@ -2038,18 +2038,25 @@ namespace ShapeIt
         private void SelectEntryOfHotspot(IHotSpot hotspot)
         {
             if (propertyPage == null || hotspot is not IPropertyEntryHotSpot { PropertyEntry: IPropertyEntry entry }) return;
-            List<IPropertyEntry> parents = new List<IPropertyEntry>();
-            for (IPropertyEntry? p = entry.Parent as IPropertyEntry; p != null; p = p.Parent as IPropertyEntry)
-            {
-                parents.Add(p);
-            }
-            if (parents.Count == 0 || parents[parents.Count - 1] != this) return; // the entry is not shown by us
-            for (int k = parents.Count - 1; k >= 0; --k)
-            {   // the entry must be visible to be selected
-                if (!parents[k].IsOpen) propertyPage.OpenSubEntries(parents[k], true);
-            }
+            // IPropertyEntry.Parent cannot be used to check that the entry is ours: the Avalonia property page sets
+            // the Parent of every shown entry to the page itself. Hotspots are only shown for opened entries,
+            // so searching the opened entries is sufficient.
+            if (!SubItems.Any(sub => sub == entry || ContainsOpenEntry(sub, entry))) return;
             propertyPage.SelectEntry(entry);
             propertyPage.MakeVisible(entry);
+        }
+
+        /// <summary>
+        /// True, if <paramref name="toFind"/> is a sub entry of <paramref name="fromHere"/>, only searching opened entries
+        /// </summary>
+        private static bool ContainsOpenEntry(IPropertyEntry fromHere, IPropertyEntry toFind)
+        {
+            if (!fromHere.IsOpen || !fromHere.Flags.HasFlag(PropertyEntryType.HasSubEntries)) return false;
+            foreach (IPropertyEntry sub in fromHere.SubItems)
+            {
+                if (sub == toFind || ContainsOpenEntry(sub, toFind)) return true;
+            }
+            return false;
         }
 
         private void HotspotChanged(IHotSpot sender, HotspotChangeMode mode)
