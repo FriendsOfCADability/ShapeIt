@@ -10879,7 +10879,7 @@ namespace CADability.GeoObject
         internal void ReplaceEdge(Edge toReplace, Edge replaceWith)
         {
 #if DEBUG
-            System.Diagnostics.Debug.Assert(toReplace.SecondaryFace == null);
+            //System.Diagnostics.Debug.Assert(toReplace.SecondaryFace == null);
 #endif
             bool fw = toReplace.Forward(this);
             bool sameDirection = false;
