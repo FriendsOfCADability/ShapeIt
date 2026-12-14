@@ -225,6 +225,11 @@
       "Name": "OffsetBug5",
       "Status": "Ok",
       "Comment": "added on 2026-12-04: offset 1 of a body with two concave pipe fillets that meet in a convex edge. Hung until 2026-12-04: TangentialPipeIntersection of two fillets offset the first pipe towards its spine by its radius, the generic OffsetSurface of that degenerate pipe had no bounds and its ParallelepipedHull grew an OctTree forever. Then the spherical patch was missing at three vertices: the end arcs of pipe fillets were rebuilt from a 2d line around a point of the approximated spine (2e-4 off the vertex), now the exact end arcs are used"
+    },
+    {
+      "Name": "ExpandBug1",
+      "Status": "Ok",
+      "Comment": "added on 2026-12-14: offset 0.2 of a body of revolution split at the plane y=0. Two tangential curves touch each other in a vertex on that plane and are both split there, so four edges with a fillet meet in that vertex. FilletChains connected edges only where exactly two of them meet, the four fillets ended there with pairwise identical end arcs and the spherical patch between them had no area, ConnectFaces then threw. Now edges are connected at such a vertex when all of them pair up tangentially"
     }
   ]
 }
