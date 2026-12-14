@@ -1250,7 +1250,7 @@ namespace CADability.GeoObject
             {
                 if (sc.spine.SameGeometry(spine, Precision.eps))
                 {
-                    if (Math.Abs(sc.radius - radius) < Precision.eps)
+                    if (Math.Abs(Math.Abs(sc.radius) - Math.Abs(radius)) < Precision.eps)
                     {
                         firstToSecond = ModOp2D.Null; // we have to implement this fully
                         return true;
