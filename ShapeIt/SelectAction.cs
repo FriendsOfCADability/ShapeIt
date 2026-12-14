@@ -24,6 +24,11 @@ namespace ShapeIt
 
         private readonly ModellingPropertyEntries modelling;
 
+        /// <summary>
+        /// The entries, which show the selection and its modelling operations and receive the mouse input of this action.
+        /// </summary>
+        internal ModellingPropertyEntries Modelling => modelling;
+
         public SelectAction(ModellingPropertyEntries modelling)
         {
             this.modelling = modelling;

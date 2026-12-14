@@ -76,12 +76,7 @@ namespace ShapeIt
         {
             get
             {
-                IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
-                while (pe != null && FindParent(this, pe) != this)
-                {
-                    pe = FindParent(this, pe);
-                }
-                return pe?.ResourceId;
+                return FirstLevelEntryOf(FocusedEntry)?.ResourceId;
             }
         }
 
@@ -364,7 +359,7 @@ namespace ShapeIt
             {
                 if (oldActiveAction is IIntermediateConstruction ic)
                 {   // the value of a property of the selected object has been constructed: select this property again
-                    pp.Add(this, true);
+                    ShowEntries(pp);
                     IPropertyEntry handled = ic.GetHandledProperty();
                     if (handled != null)
                     {
@@ -373,7 +368,7 @@ namespace ShapeIt
                     }
                 }
                 else if (subEntries.Count > 0) PresentEntries(pp, false); // entries composed while another action was running
-                else pp.Add(this, true);
+                else ShowEntries(pp);
             }
         }
 
@@ -405,7 +400,7 @@ namespace ShapeIt
                 feedback.Clear();
                 feedback.Refresh();
             }
-            propertyPage?.Remove(this);
+            HideEntries();
         }
         /// <summary>
         /// Returns the point on the drawing plane of the current mouse position
@@ -573,8 +568,6 @@ namespace ShapeIt
                     // the user may have switched to another property page: the selection is shown on the action page
                     if (!cadFrame.ControlCenter.GetPropertyPage("Action").IsOnTop()) cadFrame.ControlCenter.ShowPropertyPage("Action");
                     ComposeModellingEntries(objectsUnderCursor, vw, pickArea, !onlyInside, addOrRemove, singlePick: !multiple); // when should we use alsoParent==false?
-                    IsOpen = true;
-                    Refresh();
                 }
             }
         }
@@ -651,28 +644,91 @@ namespace ShapeIt
 
         #endregion
         #region PropertyEntry implementation
-        public override PropertyEntryType Flags => PropertyEntryType.Selectable | PropertyEntryType.GroupTitle | PropertyEntryType.HasSubEntries; // PropertyEntryType.ContextMenu | 
+        // This object is not shown on the property page itself: it only is the (invisible) root of the tree of entries,
+        // its sub entries are the first level entries of the page (see ShowEntries).
+        public override PropertyEntryType Flags => PropertyEntryType.HasSubEntries;
         public override IPropertyEntry[] SubItems => subEntries.ToArray();
-        public override string Value
+
+        private readonly List<IPropertyEntry> entriesOnPage = new List<IPropertyEntry>(); // the first level entries, which have been added to propertyPage
+
+        /// <summary>
+        /// Shows the current <see cref="subEntries"/> as first level entries on the property page <paramref name="pp"/>,
+        /// replacing the entries shown before. <see cref="PropertyEntryImpl.propertyPage"/> is set while the entries are shown,
+        /// also when there are none.
+        /// </summary>
+        private void ShowEntries(IPropertyPage pp)
+        {
+            if (propertyPage != pp) HideEntries();
+            else
+            {
+                // the page doesn't unselect a removed entry
+                IPropertyEntry? focused = FocusedEntry;
+                focused?.UnSelected(focused); // passed as "nowSelected" like in Clear, some entries dereference it
+                foreach (IPropertyEntry entry in entriesOnPage) pp.Remove(entry);
+                entriesOnPage.Clear();
+            }
+            if (propertyPage == null)
+            {
+                propertyPage = pp;
+                pp.OnPreProcessKeyDown += OnPreProcessKeyDown;
+                pp.OnSelectionChanged += OnSelectionChanged;
+            }
+            // Remove the feedback of the entries shown before (e.g. the highlighting of the selected objects), the newly selected
+            // entry creates its own. Formerly this entry was shown as the root and selecting it did this job.
+            feedback.Clear();
+            cadFrame.ActiveView?.Invalidate(PaintBuffer.DrawingAspect.Select, cadFrame.ActiveView.DisplayRectangle);
+            entriesOnPage.AddRange(subEntries);
+            foreach (IPropertyEntry entry in entriesOnPage) pp.Add(entry, false); // keeps the open state of the entry
+            if (entriesOnPage.Count > 0) pp.SelectEntry(entriesOnPage[0]); // Add selected the last one
+        }
+
+        /// <summary>
+        /// Removes the entries shown by <see cref="ShowEntries"/> from the property page.
+        /// </summary>
+        private void HideEntries()
+        {
+            IPropertyPage pp = propertyPage;
+            if (pp == null) return;
+            foreach (IPropertyEntry entry in entriesOnPage) pp.Remove(entry);
+            entriesOnPage.Clear();
+            pp.OnPreProcessKeyDown -= OnPreProcessKeyDown;
+            pp.OnSelectionChanged -= OnSelectionChanged;
+            propertyPage = null;
+        }
+
+        /// <summary>
+        /// The selected entry of the property page, if it is one of the entries of this tree (shown or not), otherwise null.
+        /// </summary>
+        private IPropertyEntry? FocusedEntry
         {
             get
             {
-                // Value == "0"(not checked), "1"(checked), "2" (indetermined or disabled)
-                return modelligIsActive ? "1" : "0";
+                IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
+                if (pe == null || FindParent(this, pe) == null) return null;
+                return pe;
             }
         }
-        public override void Selected(IPropertyEntry previousSelected)
+
+        /// <summary>
+        /// The first level entry, which is or contains <paramref name="pe"/>, null if <paramref name="pe"/> is not in this tree.
+        /// </summary>
+        private IPropertyEntry? FirstLevelEntryOf(IPropertyEntry? pe)
         {
-            feedback.Clear();
-            cadFrame.ActiveView.Invalidate(PaintBuffer.DrawingAspect.Select, cadFrame.ActiveView.DisplayRectangle);
-            base.Selected(previousSelected);
+            while (pe != null)
+            {
+                IPropertyEntry parent = FindParent(this, pe);
+                if (parent == this) return pe;
+                pe = parent;
+            }
+            return null;
         }
-        public override void Added(IPropertyPage pp)
-        {
-            pp.OnPreProcessKeyDown += OnPreProcessKeyDown;
-            pp.OnSelectionChanged += OnSelectionChanged;
-            base.Added(pp);
-        }
+
+        /// <summary>
+        /// The parent entry of <paramref name="entry"/> in this tree: this object for a first level entry, null if not in this tree.
+        /// IPropertyEntry.Parent cannot be used, the property page sets the Parent of every shown entry to the page itself.
+        /// </summary>
+        internal IPropertyEntry? ParentOf(IPropertyEntry entry) => FindParent(this, entry);
+
         /// <summary>
         /// We need this, because IPropertyEntry.Parent is not correct implemented
         /// </summary>
@@ -717,13 +773,6 @@ namespace ShapeIt
                 feedback.hotSpots = canShowHotspots ? activeHotspots.ToList() : new List<IHotSpot>();
                 feedback.Refresh();
             }
-        }
-
-        public override void Removed(IPropertyPage pp)
-        {
-            pp.OnPreProcessKeyDown -= OnPreProcessKeyDown;
-            pp.OnSelectionChanged -= OnSelectionChanged;
-            base.Removed(pp);
         }
         #endregion
         private GeoObjectList GetObjectsUnderCursor(Point mousePoint, IView vw, PickArea pickArea, bool multiple, bool onlyInside)
@@ -780,11 +829,7 @@ namespace ShapeIt
                 lastClickObjects = new List<IGeoObject>();
             }
             // what to focus after the selection changed?
-            IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
-            while (pe != null && FindParent(this, pe) != this)
-            {
-                pe = FindParent(this, pe);
-            }
+            IPropertyEntry? pe = FirstLevelEntryOf(FocusedEntry);
             if (pe != null) resourceIdOfLastSelectedCategory = pe.ResourceId; // resource id of what is currently selected, if objectsUnderCursor was removed
 
 
@@ -1186,9 +1231,7 @@ namespace ShapeIt
         {
             string possibleSelectionId = lastPossibleSelectionId;
             {
-                // pp.Refresh(this); // doesn't do the job, so we must remove and add
-                pp.Remove(this); // to reflect this newly composed entry
-                pp.Add(this, true);
+                ShowEntries(pp); // replaces the entries shown before
                 // close all first level entries
                 for (int i = 0; i < subEntries.Count; ++i)
                 {
@@ -1222,7 +1265,7 @@ namespace ShapeIt
                     }
                     if (found) break;
                 }
-                CollapseTooLongSubentries(pp, this);
+                foreach (IPropertyEntry entry in subEntries) CollapseTooLongSubentries(pp, entry);
             }
         }
 
@@ -1862,25 +1905,14 @@ namespace ShapeIt
         /// </summary>
         private void Clear()
         {
-            IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
-            while (pe != null && FindParent(this, pe) != this)
-            {
-                pe = FindParent(this, pe);
-            }
+            IPropertyEntry? pe = FirstLevelEntryOf(FocusedEntry);
             if (pe != null) resourceIdOfLastSelectedCategory = pe.ResourceId; // resource id of what is currently selected before clearing the selection
 
             IPropertyPage pp = propertyPage;
             if (pp != null)
             {
-                IPropertyEntry selection = pp.GetCurrentSelection();
-                if (selection != null)
-                {
-                    selection.UnSelected(selection); // to regenerate the feedback display
-                                                     // and by passing selected as "previousSelected" parameter, they can only regenerate projection dependant feedback 
-                }
                 subEntries.Clear();
-                pp.Remove(this); // to reflect this newly composed entry
-                pp.Add(this, true);
+                ShowEntries(pp); // the page is empty now, the selected entry is unselected there
             }
             // the selection is gone: without this, a later Ctrl+click would add to the stale objects, and the MCP server
             // would still report them (they may have been removed from the model, see OnObjectRemoved)
@@ -3515,7 +3547,7 @@ namespace ShapeIt
         }
         internal void OnProjectionChanged()
         {
-            IPropertyEntry selection = propertyPage?.GetCurrentSelection();
+            IPropertyEntry? selection = FocusedEntry;
             if (selection != null)
             {
                 selection.Selected(selection); // to regenerate the feedback display
@@ -3867,7 +3899,7 @@ namespace ShapeIt
                 keyEventArgs.SuppressKeyPress = true;
                 return;
             }
-            if (propertyPage.GetCurrentSelection() is IHandleKey handleKey)
+            if (FocusedEntry is IHandleKey handleKey)
             {   // the selected item has priority to handle the keystroke
                 if (handleKey.HandleKeyCommand(keyEventArgs))
                 {
@@ -3877,8 +3909,20 @@ namespace ShapeIt
             }
             if (!keyEventArgs.SuppressKeyPress)
             {
-                ProcessShortcut(this, keyEventArgs);
+                ProcessShortcuts(keyEventArgs);
             }
+        }
+
+        /// <summary>
+        /// Lets the shown entries (the first level entries and the opened sub entries) handle the shortcut.
+        /// </summary>
+        private bool ProcessShortcuts(KeyEventArgs keyEventArgs)
+        {
+            foreach (IPropertyEntry entry in entriesOnPage)
+            {
+                if (ProcessShortcut(entry, keyEventArgs)) return true;
+            }
+            return false;
         }
 
         private bool ProcessShortcut(IPropertyEntry propertyEntry, KeyEventArgs keyEventArgs)
@@ -4339,11 +4383,7 @@ namespace ShapeIt
 
 
             IPropertyPage pp = propertyPage;
-            if (pp != null)
-            {
-                pp.Remove(this); // to reflect this newly composed entry
-                pp.Add(this, true);
-            }
+            if (pp != null) ShowEntries(pp);
         }
 
         public bool OnUpdateCommand(string MenuId, CommandState CommandState)
@@ -4441,7 +4481,7 @@ namespace ShapeIt
         {
             if (currentlySelected.Count == 0) return SelectionTargets.None;
             if (propertyPage == null) return SelectionTargets.None; // another action is running, the selection is not shown
-            IPropertyEntry? pe = propertyPage.GetCurrentSelection();
+            IPropertyEntry? pe = FocusedEntry;
             while (pe != null && pe != this)
             {
                 if (pe is SelectEntry se && se.Targets != null) return se.Targets;
@@ -4481,7 +4521,7 @@ namespace ShapeIt
         /// <returns>true, if something was deleted or the deletion was handled by an entry</returns>
         private bool DeleteSelection()
         {
-            IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
+            IPropertyEntry? pe = FocusedEntry;
             while (pe != null && pe != this)
             {
                 if (pe is IHandleKey handleKey && handleKey.HandleKeyCommand(new KeyEventArgs(Keys.Delete))) return true;
@@ -4532,8 +4572,8 @@ namespace ShapeIt
         /// </summary>
         private SelectionTargets KeyTargets()
         {
-            IPropertyEntry? pe = propertyPage?.GetCurrentSelection();
-            if (pe == null || pe == this) return SelectionTargets.For(currentlySelected);
+            IPropertyEntry? pe = FocusedEntry;
+            if (pe == null) return SelectionTargets.For(currentlySelected);
             if (pe is SelectEntry se && se.Targets != null) return se.Targets;
             return SelectionTargets.None;
         }
@@ -4568,7 +4608,7 @@ namespace ShapeIt
                 }
                 return true;
             }
-            ProcessShortcut(this, keyEventArgs);
+            ProcessShortcuts(keyEventArgs);
             return true;
         }
 

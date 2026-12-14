@@ -72,19 +72,6 @@ namespace ShapeIt
         /// or one of its sub entries has the focus. Null, if this entry doesn't declare any targets: then the parent entries decide.
         /// </summary>
         public SelectionTargets? Targets { get; set; }
-        private IPropertyEntry FindParent(IPropertyEntry fromHere, IPropertyEntry findThis)
-        {
-            if (fromHere.Flags.HasFlag(PropertyEntryType.HasSubEntries))
-            {
-                for (int i = 0; i < fromHere.SubItems.Length; i++)
-                {
-                    if (fromHere.SubItems[i] == findThis) return fromHere;
-                    IPropertyEntry found = FindParent(fromHere.SubItems[i], findThis);
-                    if (found != null) return found;
-                }
-            }
-            return null;
-        }
         private string KeyCodeToString(Keys key)
         {
             key = (Keys)((int)key & 0xFFFF);
@@ -122,10 +109,9 @@ namespace ShapeIt
                             shortCut.Contains(key))
                         {
                             // matches the keystroke
-                            // IPropertyEntry pe = this.Parent as IPropertyEntry ; // this is unfortenately not correct implemented!!!
-                            // so as a workaround we find the ModellingPropertyEntries and go down the tree
-                            IPropertyEntry pe = propertyPage.FindFromHelpLink("Modelling.Properties");
-                            if (pe != null) { pe = FindParent(pe, this); }
+                            // IPropertyEntry.Parent is the property page itself, so the parent is found in the tree
+                            // of the ModellingPropertyEntries (its root for a first level entry)
+                            IPropertyEntry? pe = (Frame?.ActiveAction as SelectAction)?.Modelling.ParentOf(this);
                             if (pe != null)
                             {
                                 for (int i = 0; i < pe.SubItems.Length; i++)
