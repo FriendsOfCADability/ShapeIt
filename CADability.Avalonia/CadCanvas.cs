@@ -161,7 +161,45 @@ public class CadCanvas : OpenGlControlBase, ICanvas, IModifierKeyProvider
             Dispatcher.UIThread.Post(RequestNextFrameRendering);
     }
 
-    public void ShowToolTip(string? toDisplay) { /* no-op — tooltip control not yet wired */ }
+    private string? _currentToolTip;
+    private DispatcherTimer? _toolTipOff;
+
+    /// <summary>
+    /// Shows <paramref name="toDisplay"/> as a tooltip at the mouse position, or hides the tooltip when it is null.
+    /// Mirrors CADability.Forms.NET8.CadCanvas: the tooltip appears immediately and disappears after two seconds.
+    /// Calling it again with the same text keeps the current state, so it does not reappear while the mouse moves.
+    /// </summary>
+    public void ShowToolTip(string? toDisplay)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => ShowToolTip(toDisplay));
+            return;
+        }
+        if (string.IsNullOrEmpty(toDisplay)) toDisplay = null;
+        if (_currentToolTip == toDisplay) return;
+        _currentToolTip = toDisplay;
+        _toolTipOff?.Stop();
+        if (ToolTip.GetIsOpen(this)) ToolTip.SetIsOpen(this, false);
+        if (toDisplay == null)
+        {
+            ToolTip.SetTip(this, null); // no automatic hover tooltip for the canvas
+            return;
+        }
+        ToolTip.SetPlacement(this, PlacementMode.Pointer);
+        ToolTip.SetTip(this, toDisplay);
+        ToolTip.SetIsOpen(this, true);
+        _toolTipOff ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
+        _toolTipOff.Tick -= OnToolTipOffTick;
+        _toolTipOff.Tick += OnToolTipOffTick;
+        _toolTipOff.Start();
+    }
+
+    private void OnToolTipOffTick(object? sender, EventArgs e)
+    {   // _currentToolTip stays set, so the tooltip does not reopen while the mouse stays on the same hotspot
+        _toolTipOff!.Stop();
+        ToolTip.SetIsOpen(this, false);
+    }
 
     public Point PointToClient(Point screenPoint)
     {

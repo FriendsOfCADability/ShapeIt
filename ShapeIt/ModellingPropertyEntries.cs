@@ -468,6 +468,7 @@ namespace ShapeIt
                     if (cp == CursorPosition.OverHotSpot)
                     {
                         isHotspotMoving = true;
+                        vw.Canvas?.ShowToolTip(null); // the tooltip would cover what is under the cursor while dragging
                         SelectEntryOfHotspot(hotspotUnderCursor);
                         hotspotUnderCursor.StartDrag(cadFrame);
                     }
@@ -530,7 +531,10 @@ namespace ShapeIt
                 }
                 else if (mouseAction == SelectAction.MouseAction.MouseMove && e.Button == CADability.Substitutes.MouseButtons.None)
                 {
-                    vw.SetCursor(GetCursor(e.Location, vw));
+                    string cursor = GetCursor(e.Location, vw);
+                    vw.SetCursor(cursor);
+                    // over a hotspot ("Pen", see GetCursor) the label of its property entry is shown as tooltip
+                    vw.Canvas?.ShowToolTip(cursor == "Pen" ? hotspotUnderCursor?.GetInfoText(InfoLevelMode.DetailedInfo) : null);
                 }
                 else if (mouseAction == SelectAction.MouseAction.MouseUp && e.Button == CADability.Substitutes.MouseButtons.Left)
                 {
