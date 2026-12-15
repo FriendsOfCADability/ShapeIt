@@ -233,7 +233,16 @@ namespace CADability.GeoObject
                 {
                     if (curve.SameGeometry(hs.curve, precision))
                     {
-                        firstToSecond = ModOp2D.Identity;
+                        // The curves may run in opposite directions, ReverseOrientation() reverses the curve. Then the two
+                        // surfaces are oppositely oriented, which is essential e.g. for overlapping faces in a BooleanOperation.
+                        double sameDirection = 0.0, oppositeDirection = 0.0;
+                        foreach (double u in new[] { 0.0, 0.25, 1.0 }) // 0.25: a closed curve cannot be decided by its ends
+                        {
+                            GeoPoint p = curve.PointAt(u);
+                            sameDirection += p | hs.curve.PointAt(u);
+                            oppositeDirection += p | hs.curve.PointAt(1.0 - u);
+                        }
+                        firstToSecond = sameDirection <= oppositeDirection ? ModOp2D.Identity : new ModOp2D(-1, 0, 1, 0, 1, 0);
                         return true;
                     }
                     // there is still the possibility that the surfaces are identical, and the curves are helically shifted
@@ -244,7 +253,11 @@ namespace CADability.GeoObject
         }
         public override GeoPoint2D PositionOf(GeoPoint p)
         {   // when p is close to the surface, we can intersect the curve with the cylinder around the axis and through p
-            // then we know the u-parameter
+            // then we know the u-parameter.
+            // p may also be some distance away from the surface (e.g. a point on the spine of a fillet), then this is the start
+            // position for the foot point. The intersection also yields points on the extension of the curve (a line meets the
+            // cylinder a second time on the opposite side of the axis), and the surface extended that far may pass closer to p
+            // than the real one. So positions on the curve itself are preferred, unless p lies exactly on the extended surface.
             GeoPoint pa = Geometry.DropPL(p, axis.Location, axis.Direction);
             GeoVector dirx = (p - pa);
             GeoVector diry = dirx ^ axis.Direction;
@@ -255,18 +268,29 @@ namespace CADability.GeoObject
             if (ips.Length > 0)
             {
                 // now find the point with the right v-parameter
-                double bestDist = double.MaxValue;
+                int bestRank = int.MaxValue;
+                double bestValue = double.MaxValue;
                 int bestIndex = -1;
                 GeoPoint2D bestuv = GeoPoint2D.Origin;
                 Plane pln = new Plane(axis.Location, axis.Direction);
                 for (int i = 0; i < ips.Length; i++)
                 {
+                    // the angle from the curve to p is v modulo 2*PI, the distance along the axis selects the turn
+                    GeoVector toCurve = ips[i] - Geometry.DropPL(ips[i], axis.Location, axis.Direction);
+                    double angle = Math.Atan2((toCurve ^ dirx) * axis.Direction, toCurve * dirx);
                     double dv = pln.Distance(p) - pln.Distance(ips[i]);
-                    double v = (dv / pitch) * 2.0 * Math.PI;
+                    double v = angle + 2.0 * Math.PI * Math.Round(dv / pitch - angle / (2.0 * Math.PI));
                     double d = PointAt(new GeoPoint2D(u[i], v)) | p;
-                    if (d < bestDist)
+                    double outside = Math.Max(0.0, Math.Max(-u[i], u[i] - 1.0)); // how far on the extension of the curve
+                    bool onCurve = outside < 1e-6;
+                    int rank; // the smaller, the better, the value decides between positions of the same rank
+                    if (d < Precision.eps) rank = onCurve ? 0 : 1;
+                    else rank = onCurve ? 2 : 3;
+                    double value = onCurve ? d : outside;
+                    if (rank < bestRank || (rank == bestRank && value < bestValue))
                     {
-                        bestDist = d;
+                        bestRank = rank;
+                        bestValue = value;
                         bestIndex = i;
                         bestuv = new GeoPoint2D(u[i], v);
                     }

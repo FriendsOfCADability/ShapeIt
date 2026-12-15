@@ -235,6 +235,11 @@
       "Name": "UniteBug29",
       "Status": "Ok",
       "Comment": "added on 2026-12-14: union without a resulting shell until 2026-12-14: SweptCircleSurface.SameGeometry failed when the radii had the same value but different signs"
+    },
+    {
+      "Name": "RoundEdgesBug2",
+      "Status": "Ok",
+      "Comment": "added on 2026-12-15: the 10 half turns of the helical edge of a screw thread (HelicalSweepSurface) rounded with radius 1. Did not finish within 100 seconds until 2026-12-15: HelicalSweepSurface.PositionOf found the foot points of the fillet spine on the extension of the profile on the opposite side of the axis, so the contact curves of the fillets were wrong. After that the difference had no resulting shell, because HelicalSweepSurface.SameGeometry ignored that ReverseOrientation reverses the profile: opposite faces were taken for overlapping faces with the same orientation. The volume must decrease by the 10 fillet tools of 174.90 each"
     }
   ]
 }
