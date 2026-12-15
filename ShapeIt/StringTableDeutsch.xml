@@ -541,11 +541,11 @@
   </data>
   <data name=  "Helical.Pitch">
     <label>Steigung</label>
-    <info>Steigung einer Verschraubung definieren</info>
+    <info>Steigung einer Verschraubung definieren, eine negative Steigung ergibt ein Linksgewinde</info>
   </data>
   <data name=  "Helical.ExtrusionHeight">
     <label>Länge der Extrusion</label>
-    <info>Länge der Extrusion festlegen</info>
+    <info>Länge der Extrusion festlegen, eine negative Länge extrudiert entgegen der Achsenrichtung</info>
   </data>
   <data name=  "Helical.ExtrusionOffset">
     <label>Offset der Extrusion</label>

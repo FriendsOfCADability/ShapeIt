@@ -72,11 +72,11 @@ namespace ShapeIt
             axisDirectionInput.GetGeoVectorEvent += () => axis.Direction;
 
             pitchInput = new LengthInput("Helical.Pitch");
-            pitchInput.SetLengthEvent += (l) => { if (l > Precision.eps) { pitch = l; Recalc(); return true; } return false; };
+            pitchInput.SetLengthEvent += (l) => { if (Math.Abs(l) > Precision.eps) { pitch = l; Recalc(); return true; } return false; }; // negative: left-handed
             pitchInput.GetLengthEvent += () => pitch;
 
             extrusionHeightInput = new LengthInput("Helical.ExtrusionHeight");
-            extrusionHeightInput.SetLengthEvent += (l) => { extrusionHeight = l; Recalc(); return true; };
+            extrusionHeightInput.SetLengthEvent += (l) => { if (Math.Abs(l) > Precision.eps) { extrusionHeight = l; Recalc(); return true; } return false; }; // negative: against the axis
             extrusionHeightInput.GetLengthEvent += () => extrusionHeight;
 
             extrusionOffsetInput = new LengthInput("Helical.ExtrusionOffset");
@@ -120,8 +120,8 @@ namespace ShapeIt
         {
             feedback?.Clear();
 
-            Shell shell = Make3D.MakeHelicalSolid(faceToExtrude, axis, pitch, extrusionHeight, extrusionOffset, true);
-            feedback?.FrontFaces.AddRange(shell.Faces);
+            Shell? shell = Make3D.MakeHelicalSolid(faceToExtrude, axis, pitch, extrusionHeight, extrusionOffset, true);
+            if (shell != null) feedback?.FrontFaces.AddRange(shell.Faces);
             feedback?.Refresh();
         }
 

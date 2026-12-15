@@ -155,5 +155,57 @@ namespace CADability.Tests
             double expected = 8.0 * (34.0 / 3.0) * 2 * Math.PI;
             Assert.AreEqual(expected, shell.Volume(0.05), 0.01 * expected);
         }
+
+        /// <summary>
+        /// The sign of the pitch is the handedness, the sign of the height is the direction along the axis. All
+        /// combinations must work: a left-handed thread going up and a right-handed thread going down both turn
+        /// by a negative angle, which used to fail with an arithmetic overflow.
+        /// </summary>
+        [TestMethod]
+        [DataRow(6.0, 9.0, 0.0)]
+        [DataRow(-6.0, 9.0, 0.0)]
+        [DataRow(6.0, -9.0, 0.0)]
+        [DataRow(-6.0, -9.0, 0.0)]
+        [DataRow(-6.0, 9.0, 2.5)]
+        [DataRow(6.0, -9.0, 2.5)]
+        [DataRow(-6.0, 9.0, -2.5)]
+        public void AllSignsOfPitchAndHeight_GiveTheExactSolid(double pitch, double extrHeight, double extrOffset)
+        {
+            Axis axis = new Axis(GeoPoint.Origin, GeoVector.ZAxis);
+            Shell shell = Make3D.MakeHelicalSolid(MakeTriangle(), axis, pitch, extrHeight, extrOffset, true);
+            Assert.IsNotNull(shell, "the faces must sew into a single shell");
+            Assert.AreEqual(0, shell.OpenEdges.Length, "the shell must be closed");
+            Assert.IsTrue(shell.CheckConsistency(), "the shell must be consistent");
+            AssertCylindricalFacesAreOnTheSweep(shell, axis, pitch, 3);
+            // the profile covers z in [0,4]
+            BoundingBox bb = shell.GetExtent(0.001);
+            Assert.AreEqual(extrOffset + Math.Min(0.0, extrHeight), bb.Zmin, 0.01);
+            Assert.AreEqual(extrOffset + Math.Max(0.0, extrHeight) + 4.0, bb.Zmax, 0.01);
+            // Pappus, see OneTurn_VolumeMatchesPappus. A positive volume also means that the faces are oriented outwards
+            double expected = 8.0 * (34.0 / 3.0) * 1.5 * 2 * Math.PI;
+            Assert.AreEqual(expected, shell.Volume(0.01), 0.001 * expected);
+        }
+
+        [TestMethod]
+        public void RightHandedFalse_IsTheSameAsTheNegativePitch()
+        {
+            Axis axis = new Axis(GeoPoint.Origin, GeoVector.ZAxis);
+            Shell shell = Make3D.MakeHelicalSolid(MakeTriangle(), axis, 6.0, 9.0, 0.0, false);
+            Assert.IsNotNull(shell);
+            Assert.AreEqual(0, shell.OpenEdges.Length);
+            AssertCylindricalFacesAreOnTheSweep(shell, axis, -6.0, 3);
+        }
+
+        [TestMethod]
+        [DataRow(6.0, 0.0, 0.0)]
+        [DataRow(-6.0, 0.0, 0.0)]
+        [DataRow(6.0, 0.0, 2.5)]
+        [DataRow(6.0, 1e-9, 0.0)]
+        [DataRow(0.0, 9.0, 0.0)]
+        public void NoHeightOrNoPitch_GivesNoShell(double pitch, double extrHeight, double extrOffset)
+        {   // a height of 0 used to yield a "solid" with the volume 0, consisting of the two coincident lids
+            Axis axis = new Axis(GeoPoint.Origin, GeoVector.ZAxis);
+            Assert.IsNull(Make3D.MakeHelicalSolid(MakeTriangle(), axis, pitch, extrHeight, extrOffset, true));
+        }
     }
 }

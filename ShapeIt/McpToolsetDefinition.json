@@ -3820,7 +3820,7 @@
 					},
 					"angle": {
 						"$ref": "#/types/Angle",
-						"description": "Total rotation angle of the helical extrusion. May be greater than 360° for multiple turns. The axial travel is pitch * angle / 360."
+						"description": "Total rotation angle of the helical extrusion. May be greater than 360° for multiple turns. The axial travel is pitch * angle / 360. A negative angle sweeps the profile in the opposite direction along the same helix. Must not be 0."
 					},
 					"offset": {
 						"$ref": "#/types/Angle",
@@ -3828,7 +3828,7 @@
 					},
 					"pitch": {
 						"$ref": "#/types/ExpressionNumber",
-						"description": "Axial advance per full revolution. For example, if pitch is 5, the profile moves 5 model units along the axis for every 360° of rotation."
+						"description": "Axial advance per full revolution. For example, if pitch is 5, the profile moves 5 model units along the axis for every 360° of rotation. A positive pitch yields a right-handed thread, a negative pitch a left-handed one. Must not be 0."
 					},
 					"name": {
 						"type": "string",

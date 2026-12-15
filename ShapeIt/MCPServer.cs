@@ -4434,6 +4434,8 @@ namespace ShapeIt
 
         private void SolidHelicalExtrudeImpl(JsonElement profile, Axis axis, double angle, double offset, double pitch, string name, JsonElement capture)
         {
+            if (Math.Abs(pitch) < Precision.eps) throw new JsonRpcException("E_INVALID_PARAMS", "'pitch' must not be 0.");
+            if (Math.Abs(pitch * angle / 360) < Precision.eps) throw new JsonRpcException("E_INVALID_PARAMS", "'angle' must not be 0.");
             List<SimpleShape> simpleShapes = GetProfiles(profile, out Sketch? sketch);
 
             if (sketch != null)

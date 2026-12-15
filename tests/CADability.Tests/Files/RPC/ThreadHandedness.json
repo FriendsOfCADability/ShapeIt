@@ -1,0 +1,362 @@
+{
+  "Description": "M10 x 20 threaded bolts (see ThreadedBoltM10) with all signs of pitch and angle of solid.helical_extrude: a left-handed thread going up (pitch < 0, angle < 0) and down (pitch < 0, angle > 0) and a right-handed thread going down (pitch > 0, angle < 0). Finally an angle of 0 and a pitch of 0, which must be reported as errors.",
+  "Expected": "One closed solid each with the volume 1291.104, the same as the right-handed bolt. The volume does not depend on the handedness, that one is checked by MakeHelicalSolidTests.",
+  "Actual (before the fix)": "A negative angle failed with 'Arithmetic operation resulted in an overflow', an angle of 0 yielded a solid with the volume 0.",
+  "CaseStatus": "Ok",
+  "Verify": [
+    "boltLeftUp",
+    "boltLeftDown",
+    "boltRightDown"
+  ],
+  "ExpectError": [
+    {
+      "id": 12,
+      "code": "1001"
+    },
+    {
+      "id": 13,
+      "code": "1001"
+    }
+  ],
+  "Baseline": {
+    "boltLeftDown": {
+      "verified": "2026-12-15: volume checked against the exact value 1291.104, handedness checked in the rendered image",
+      "consistent": "true",
+      "faces": "6",
+      "edges": "12",
+      "poleVertices": "0",
+      "vertices": "8",
+      "holeLoops": "0",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1291.10329506",
+      "area": "1102.15089988",
+      "edgeLength": "1580.44373394",
+      "extent": "-5, -4.99966957609, -3.1960997849E-14, 5, 4.99943987251, 20",
+      "surfaces": "CylindricalSurface:2 HelicalSweepSurface:2 PlaneSurface:2"
+    },
+    "boltLeftUp": {
+      "verified": "2026-12-15: volume checked against the exact value 1291.104, handedness checked in the rendered image",
+      "consistent": "true",
+      "faces": "6",
+      "edges": "12",
+      "poleVertices": "0",
+      "vertices": "8",
+      "holeLoops": "0",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1291.103295",
+      "area": "1102.15089988",
+      "edgeLength": "1580.44373394",
+      "extent": "-5, -4.99943987251, -1.80970678765E-14, 5, 4.99966957609, 20",
+      "surfaces": "CylindricalSurface:2 HelicalSweepSurface:2 PlaneSurface:2"
+    },
+    "boltRightDown": {
+      "verified": "2026-12-15: volume checked against the exact value 1291.104, handedness checked in the rendered image",
+      "consistent": "true",
+      "faces": "6",
+      "edges": "12",
+      "poleVertices": "0",
+      "vertices": "8",
+      "holeLoops": "0",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1291.103295",
+      "area": "1102.15089988",
+      "edgeLength": "1580.44373394",
+      "extent": "-5, -4.99943987251, -2.51218943351E-14, 5, 4.99966957609, 20",
+      "surfaces": "CylindricalSurface:2 HelicalSweepSurface:2 PlaneSurface:2"
+    }
+  },
+  "RPCCalls": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "solid.cylinder",
+      "params": {
+        "name": "rod",
+        "start": [
+          0,
+          0,
+          0
+        ],
+        "end": [
+          0,
+          0,
+          20.0
+        ],
+        "radius": 5.0
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "sketch.create",
+      "params": {
+        "name": "below",
+        "plane": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xAxis": [
+            1,
+            0,
+            0
+          ],
+          "yAxis": [
+            0,
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "sketch.add_polycurve",
+      "params": {
+        "sketch": {
+          "name": "below"
+        },
+        "vertices": [
+          {
+            "x": 4.079848008479034,
+            "y": -1.625,
+            "b": 0
+          },
+          {
+            "x": 5.3,
+            "y": -2.3294550807568877,
+            "b": 0
+          },
+          {
+            "x": 5.3,
+            "y": -0.6705449192431123,
+            "b": 0
+          },
+          {
+            "x": 4.079848008479034,
+            "y": -1.375,
+            "b": 0
+          }
+        ],
+        "isClosed": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "method": "sketch.create",
+      "params": {
+        "name": "above",
+        "plane": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xAxis": [
+            1,
+            0,
+            0
+          ],
+          "yAxis": [
+            0,
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "method": "sketch.add_polycurve",
+      "params": {
+        "sketch": {
+          "name": "above"
+        },
+        "vertices": [
+          {
+            "x": 4.079848008479034,
+            "y": 21.375,
+            "b": 0
+          },
+          {
+            "x": 5.3,
+            "y": 20.670544919243113,
+            "b": 0
+          },
+          {
+            "x": 5.3,
+            "y": 22.329455080756887,
+            "b": 0
+          },
+          {
+            "x": 4.079848008479034,
+            "y": 21.625,
+            "b": 0
+          }
+        ],
+        "isClosed": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "method": "solid.helical_extrude",
+      "params": {
+        "name": "boltLeftUpGroove",
+        "profile": "below",
+        "axis": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "direction": [
+            0,
+            0,
+            1
+          ]
+        },
+        "angle": -5400,
+        "pitch": -1.5
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "method": "solid.boolean",
+      "params": {
+        "op": "difference",
+        "a": "rod",
+        "b": "boltLeftUpGroove",
+        "name": "boltLeftUp",
+        "rebind": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 8,
+      "method": "solid.helical_extrude",
+      "params": {
+        "name": "boltLeftDownGroove",
+        "profile": "above",
+        "axis": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "direction": [
+            0,
+            0,
+            1
+          ]
+        },
+        "angle": 5400,
+        "pitch": -1.5
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 9,
+      "method": "solid.boolean",
+      "params": {
+        "op": "difference",
+        "a": "rod",
+        "b": "boltLeftDownGroove",
+        "name": "boltLeftDown",
+        "rebind": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 10,
+      "method": "solid.helical_extrude",
+      "params": {
+        "name": "boltRightDownGroove",
+        "profile": "above",
+        "axis": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "direction": [
+            0,
+            0,
+            1
+          ]
+        },
+        "angle": -5400,
+        "pitch": 1.5
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 11,
+      "method": "solid.boolean",
+      "params": {
+        "op": "difference",
+        "a": "rod",
+        "b": "boltRightDownGroove",
+        "name": "boltRightDown",
+        "rebind": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 12,
+      "method": "solid.helical_extrude",
+      "params": {
+        "name": "nothing",
+        "profile": "below",
+        "axis": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "direction": [
+            0,
+            0,
+            1
+          ]
+        },
+        "angle": 0,
+        "pitch": 1.5
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 13,
+      "method": "solid.helical_extrude",
+      "params": {
+        "name": "nothing",
+        "profile": "below",
+        "axis": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "direction": [
+            0,
+            0,
+            1
+          ]
+        },
+        "angle": 360,
+        "pitch": 0
+      }
+    }
+  ]
+}
