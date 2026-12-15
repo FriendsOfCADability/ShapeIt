@@ -1963,7 +1963,19 @@ namespace ShapeIt
                 }
                 Face fc = null;
                 ICurve2D curve2d = curve.GetProjectedCurve(plane);
-                ICurve2D[] parts = curve2d.Split(0.5);
+                ICurve2D[] parts;
+                if (curve2d is Path2D path2d && path2d.IsClosed)
+                {
+                    parts = path2d.SubCurves;
+                } 
+                else if (curve2d is Polyline2D poly && poly.IsClosed)
+                {
+                    parts = poly.GetSubCurves();
+                }
+                else
+                {
+                    parts = curve2d.Split(0.5);
+                }
                 fc = Face.MakeFace(new PlaneSurface(plane), new SimpleShape(new Border(parts)));
                 if (fc != null)
                 {
