@@ -64,10 +64,23 @@ namespace CADability.GeoObject
             return fv;
         }
 
+        /// <summary>
+        /// Overrides <see cref="CADability.GeoObject.ISurfaceImpl.GetModified (ModOp)"/>.
+        /// The parametrization is kept: PointAt(uv) of the result is m * PointAt(uv). This is exact for similarity
+        /// transformations (rigid motions, uniform scaling and reflections) and for scaling along the axis. Other
+        /// modifications do not map a screw motion onto a screw motion.
+        /// </summary>
         public override ISurface GetModified(ModOp m)
         {
-
-            HelicalSweepSurface res = new HelicalSweepSurface(curve.CloneModified(m), pitch, (m * axis).Normalized);
+            GeoVector modifiedDirection = m * axis.Direction; // axis is normalized, so the length is the scaling along the axis
+            double modifiedPitch = pitch * modifiedDirection.Length;
+            if (m.Determinant < 0.0)
+            {   // A reflection inverts the sense of rotation. Rotating around the opposite direction instead keeps the v parameter.
+                // The advance still has to follow the modified direction, hence the pitch changes its sign and thereby the handedness.
+                modifiedDirection = -modifiedDirection;
+                modifiedPitch = -modifiedPitch;
+            }
+            HelicalSweepSurface res = new HelicalSweepSurface(curve.CloneModified(m), modifiedPitch, new Axis(m * axis.Location, modifiedDirection));
             res.Domain = this.Domain;
             return res;
         }

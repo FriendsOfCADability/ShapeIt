@@ -142,5 +142,74 @@ namespace CADability.Tests
                 Assert.IsTrue((s.PointAt(uv) | reversed.PointAt(toReversed * uv)) < 1e-9);
             }
         }
+
+        /// <summary>
+        /// Rigid motions, reflections, scalings and combinations of them. All of them map a screw motion onto a screw motion.
+        /// </summary>
+        internal static (string name, ModOp m)[] Modifications()
+        {
+            Plane throughAxis = new Plane(GeoPoint.Origin, GeoVector.YAxis, GeoVector.ZAxis);
+            Plane perpendicular = new Plane(new GeoPoint(0, 0, 3), GeoVector.XAxis, GeoVector.YAxis);
+            Plane oblique = new Plane(new GeoPoint(5, 6, 7), new GeoVector(1, 2, 3), new GeoVector(-2, 1, 1));
+            ModOp rotate = ModOp.Rotate(new GeoPoint(1, 2, 3), new GeoVector(1, 1, 0), new SweepAngle(0.7));
+            return
+            [
+                ("rotate", rotate),
+                ("reflect, plane through the axis", ModOp.ReflectPlane(throughAxis)),
+                ("reflect, plane perpendicular to the axis", ModOp.ReflectPlane(perpendicular)),
+                ("reflect, oblique plane", ModOp.ReflectPlane(oblique)),
+                ("reflect twice", ModOp.ReflectPlane(oblique) * ModOp.ReflectPlane(throughAxis)),
+                ("reflect at a point", ModOp.Scale(new GeoPoint(1, 2, 3), -1.0)),
+                ("scale 2", ModOp.Scale(new GeoPoint(1, 2, 3), 2.0)),
+                ("scale 0.1", ModOp.Scale(GeoPoint.Origin, 0.1)),
+                ("scale, rotate and reflect", ModOp.Scale(new GeoPoint(1, 2, 3), 2.5) * rotate * ModOp.ReflectPlane(oblique)),
+            ];
+        }
+
+        /// <summary>
+        /// The modified surface must be the modified point set with the same parametrization, because the 2d curves of the
+        /// faces are not changed by a modification. The pitch used to be copied unchanged: scaled surfaces had the wrong
+        /// pitch and reflected ones the wrong handedness.
+        /// </summary>
+        [TestMethod]
+        [DataRow(5.0)]
+        [DataRow(-5.0)]
+        public void GetModified_KeepsTheParametrization(double pitch)
+        {
+            foreach ((string name, ModOp m) in Modifications())
+            {
+                HelicalSweepSurface s = MakeSurface(2.5, pitch);
+                HelicalSweepSurface modified = (HelicalSweepSurface)s.GetModified(m);
+                HelicalSweepSurface back = (HelicalSweepSurface)modified.GetModified(m.GetInverse());
+                for (int i = 0; i <= 4; i++)
+                {
+                    for (int j = -5; j <= 20; j++)
+                    {
+                        GeoPoint2D uv = new GeoPoint2D(i / 4.0, j * 0.7);
+                        string at = $"{name}, pitch {pitch}, {uv}";
+                        GeoPoint expected = m * s.PointAt(uv);
+                        Assert.IsTrue((expected | modified.PointAt(uv)) < 1e-8, at + ": PointAt");
+                        Assert.IsTrue((m * s.UDirection(uv) - modified.UDirection(uv)).Length < 1e-8, at + ": UDirection");
+                        Assert.IsTrue((m * s.VDirection(uv) - modified.VDirection(uv)).Length < 1e-8, at + ": VDirection");
+                        Assert.IsTrue((modified.PositionOf(expected) | uv) < 1e-6, at + ": PositionOf");
+                        Assert.IsTrue((s.PointAt(uv) | back.PointAt(uv)) < 1e-8, at + ": inverse");
+                    }
+                }
+                AssertFixedUMatchesSurface(modified, 0.3, 1.0, 1.0 + 4 * Math.PI);
+            }
+        }
+
+        [TestMethod]
+        public void GetModified_ScaledAlongTheAxisOnly()
+        {   // not a similarity transformation, but the result is still a screw motion
+            HelicalSweepSurface s = MakeSurface(2.5, 5.0);
+            foreach (double factor in new[] { 2.0, -0.5 })
+            {
+                ModOp m = ModOp.Scale(1.0, 1.0, factor);
+                ISurface modified = s.GetModified(m);
+                GeoPoint2D uv = new GeoPoint2D(0.3, 8.0);
+                Assert.IsTrue((m * s.PointAt(uv) | modified.PointAt(uv)) < 1e-8, "factor " + factor);
+            }
+        }
     }
 }

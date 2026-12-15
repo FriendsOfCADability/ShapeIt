@@ -207,5 +207,44 @@ namespace CADability.Tests
             Axis axis = new Axis(GeoPoint.Origin, GeoVector.ZAxis);
             Assert.IsNull(Make3D.MakeHelicalSolid(MakeTriangle(), axis, pitch, extrHeight, extrOffset, true));
         }
+
+        /// <summary>
+        /// Reflected and scaled solids used to be inconsistent and to have a completely wrong volume.
+        /// </summary>
+        [TestMethod]
+        [DataRow(6.0)]
+        [DataRow(-6.0)]
+        public void ModifiedSolid_IsConsistent(double pitch)
+        {
+            Axis axis = new Axis(GeoPoint.Origin, GeoVector.ZAxis);
+            double volume = 8.0 * (34.0 / 3.0) * 1.5 * 2 * Math.PI; // see OneTurn_VolumeMatchesPappus
+            foreach ((string name, ModOp m) in HelicalSweepSurfaceTests.Modifications())
+            {
+                Shell shell = Make3D.MakeHelicalSolid(MakeTriangle(), axis, pitch, 9.0, 0.0, true);
+                Solid solid = Solid.MakeSolid(shell);
+                solid.Modify(m); // keeps the faces oriented outwards, a shell would be turned inside out by a reflection
+                shell = solid.Shells[0];
+                string at = $"{name}, pitch {pitch}";
+                Assert.AreEqual(0, shell.OpenEdges.Length, at);
+                Assert.IsTrue(shell.CheckConsistency(), at + ": the shell must be consistent");
+                double expected = Math.Abs(m.Determinant) * volume;
+                Assert.AreEqual(expected, shell.Volume(0.01 * Math.Pow(Math.Abs(m.Determinant), 1.0 / 3.0)), 0.001 * expected, at);
+            }
+        }
+
+        [TestMethod]
+        public void ReflectedRightHandedThread_IsTheLeftHandedThread()
+        {   // the profile lies in the xz plane, so this reflection only changes the handedness
+            Axis axis = new Axis(GeoPoint.Origin, GeoVector.ZAxis);
+            Shell shell = Make3D.MakeHelicalSolid(MakeTriangle(), axis, 6.0, 9.0, 0.0, true);
+            shell.Modify(ModOp.ReflectPlane(new Plane(GeoPoint.Origin, GeoVector.XAxis, GeoVector.ZAxis)));
+            AssertCylindricalFacesAreOnTheSweep(shell, axis, -6.0, 3);
+            Shell leftHanded = Make3D.MakeHelicalSolid(MakeTriangle(), axis, -6.0, 9.0, 0.0, true);
+            foreach (Face f in leftHanded.Faces)
+            {
+                GeoPoint p = f.Surface.PointAt(f.Area.GetSomeInnerPoint());
+                Assert.IsTrue(Math.Abs(shell.Distance(p)) < 1e-6, $"{f.Surface.GetType().Name}: {p} is not on the reflected shell");
+            }
+        }
     }
 }
