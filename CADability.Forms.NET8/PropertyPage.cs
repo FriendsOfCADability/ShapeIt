@@ -998,6 +998,11 @@ namespace CADability.Forms.NET8
             }
             set
             {
+                if (value == null)
+                {   // no entry is selected
+                    SelectedIndex = -1;
+                    return;
+                }
                 for (int i = 0; i < entries.Length; i++)
                 {
                     if (entries[i] == value)

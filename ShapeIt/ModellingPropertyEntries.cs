@@ -99,7 +99,7 @@ namespace ShapeIt
 
         public ModellingPropertyEntries(IFrame cadFrame) : base("Modelling.Properties")
         {
-            this.cadFrame = cadFrame;
+            this.Frame = this.cadFrame = cadFrame;
 
             cadFrame.ViewsChangedEvent += ViewsChanged;
             modelligIsActive = true;
@@ -654,16 +654,14 @@ namespace ShapeIt
         /// <summary>
         /// Shows the current <see cref="subEntries"/> as first level entries on the property page <paramref name="pp"/>,
         /// replacing the entries shown before. <see cref="PropertyEntryImpl.propertyPage"/> is set while the entries are shown,
-        /// also when there are none.
+        /// also when there are none. No entry is selected afterwards.
         /// </summary>
         private void ShowEntries(IPropertyPage pp)
         {
             if (propertyPage != pp) HideEntries();
             else
             {
-                // the page doesn't unselect a removed entry
-                IPropertyEntry? focused = FocusedEntry;
-                focused?.UnSelected(focused); // passed as "nowSelected" like in Clear, some entries dereference it
+                pp.Selected = null!; // the page doesn't unselect a removed entry
                 foreach (IPropertyEntry entry in entriesOnPage) pp.Remove(entry);
                 entriesOnPage.Clear();
             }
@@ -673,13 +671,15 @@ namespace ShapeIt
                 pp.OnPreProcessKeyDown += OnPreProcessKeyDown;
                 pp.OnSelectionChanged += OnSelectionChanged;
             }
-            // Remove the feedback of the entries shown before (e.g. the highlighting of the selected objects), the newly selected
-            // entry creates its own. Formerly this entry was shown as the root and selecting it did this job.
-            feedback.Clear();
-            cadFrame.ActiveView?.Invalidate(PaintBuffer.DrawingAspect.Select, cadFrame.ActiveView.DisplayRectangle);
             entriesOnPage.AddRange(subEntries);
             foreach (IPropertyEntry entry in entriesOnPage) pp.Add(entry, false); // keeps the open state of the entry
-            if (entriesOnPage.Count > 0) pp.SelectEntry(entriesOnPage[0]); // Add selected the last one
+            // Add selects the added entry, but no entry may have the focus until the caller or the user selects one: a selected
+            // entry shows its feedback (e.g. "show hidden objects" highlights the hidden objects) and determines the targets of
+            // the edit keys (see KeyTargets).
+            pp.Selected = null!;
+            // remove the feedback of the entries shown before (e.g. the highlighting of the selected objects)
+            feedback.Clear();
+            cadFrame.ActiveView?.Invalidate(PaintBuffer.DrawingAspect.Select, cadFrame.ActiveView.DisplayRectangle);
         }
 
         /// <summary>
