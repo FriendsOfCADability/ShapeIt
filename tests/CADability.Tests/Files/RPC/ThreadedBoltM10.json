@@ -1,0 +1,439 @@
+{
+  "Description": "M10 x 20 threaded bolt (pitch 1.5) without head, both ends cut off flat, made in three ways: a helical groove with a rounded root cut out of a cylinder (boltRoundRoot), the same with a flat root (boltFlatRoot), and a helical ridge united with the core and clipped by a cylinder (boltFromRidge). The thread has about 15 turns, so the u parameter of its cylindrical faces is many periods away from 0.",
+  "Expected": "One closed solid each, volume 20 * PI * mean of r^2 over the axial profile: 1292.836 with the rounded root, 1291.104 with the flat root.",
+  "Actual (before the fix)": "boltFlatRoot and boltFromRidge were empty, without any error: Ellipse.PositionOf reduced the start parameter by a single period only, so the intersection edges of the end planes with the cylindrical faces beyond the second turn were lost. boltRoundRoot was correct, its root is not a cylinder.",
+  "CaseStatus": "Ok",
+  "Repeat": 2,
+  "Verify": [
+    "boltRoundRoot",
+    "boltFlatRoot",
+    "boltFromRidge"
+  ],
+  "Baseline": {
+    "boltFlatRoot": {
+      "verified": "2026-12-15: volume checked against the exact value 1291.104",
+      "consistent": "true",
+      "faces": "6",
+      "edges": "12",
+      "poleVertices": "0",
+      "vertices": "8",
+      "holeLoops": "0",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1291.10329506",
+      "area": "1102.15089988",
+      "edgeLength": "1580.44373394",
+      "extent": "-5, -4.99966957609, -8.29336599395E-14, 5, 4.99943987251, 20",
+      "surfaces": "CylindricalSurface:2 HelicalSweepSurface:2 PlaneSurface:2"
+    },
+    "boltFromRidge": {
+      "verified": "2026-12-15: volume checked against the exact value 1291.104",
+      "consistent": "true",
+      "faces": "6",
+      "edges": "12",
+      "poleVertices": "0",
+      "vertices": "8",
+      "holeLoops": "0",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1291.10510526",
+      "area": "1102.15346944",
+      "edgeLength": "1580.44380743",
+      "extent": "-5, -5, -2.29705143795E-13, 5, 5, 20",
+      "surfaces": "CylindricalSurface:2 HelicalSweepSurface:2 PlaneSurface:2"
+    },
+    "boltRoundRoot": {
+      "verified": "2026-12-15: volume checked against the exact value 1292.836",
+      "consistent": "true",
+      "faces": "6",
+      "edges": "12",
+      "poleVertices": "0",
+      "vertices": "8",
+      "holeLoops": "0",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1292.8352232",
+      "area": "1086.67127983",
+      "edgeLength": "1598.58338723",
+      "extent": "-5, -4.99966957609, -1.15352172259E-13, 5, 4.99943987251, 20",
+      "surfaces": "CylindricalSurface:1 HelicalSweepSurface:3 PlaneSurface:2"
+    }
+  },
+  "RPCCalls": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "solid.cylinder",
+      "params": {
+        "name": "rod",
+        "start": [
+          0,
+          0,
+          0
+        ],
+        "end": [
+          0,
+          0,
+          20.0
+        ],
+        "radius": 5.0
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "sketch.create",
+      "params": {
+        "name": "roundProfile",
+        "plane": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xAxis": [
+            1,
+            0,
+            0
+          ],
+          "yAxis": [
+            0,
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "sketch.add_polycurve",
+      "params": {
+        "sketch": {
+          "name": "roundProfile"
+        },
+        "vertices": [
+          {
+            "x": 4.188101183952089,
+            "y": -1.6875,
+            "b": 0
+          },
+          {
+            "x": 5.3,
+            "y": -2.3294550807568877,
+            "b": 0
+          },
+          {
+            "x": 5.3,
+            "y": -0.6705449192431123,
+            "b": 0
+          },
+          {
+            "x": 4.188101183952089,
+            "y": -1.3125,
+            "b": 0.5773502691896257
+          }
+        ],
+        "isClosed": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "method": "solid.helical_extrude",
+      "params": {
+        "name": "roundGroove",
+        "profile": "roundProfile",
+        "axis": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "direction": [
+            0,
+            0,
+            1
+          ]
+        },
+        "angle": 5400,
+        "pitch": 1.5
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "method": "solid.boolean",
+      "params": {
+        "op": "difference",
+        "a": "rod",
+        "b": "roundGroove",
+        "name": "boltRoundRoot",
+        "rebind": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "method": "sketch.create",
+      "params": {
+        "name": "flatProfile",
+        "plane": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xAxis": [
+            1,
+            0,
+            0
+          ],
+          "yAxis": [
+            0,
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "method": "sketch.add_polycurve",
+      "params": {
+        "sketch": {
+          "name": "flatProfile"
+        },
+        "vertices": [
+          {
+            "x": 4.079848008479034,
+            "y": -1.625,
+            "b": 0
+          },
+          {
+            "x": 5.3,
+            "y": -2.3294550807568877,
+            "b": 0
+          },
+          {
+            "x": 5.3,
+            "y": -0.6705449192431123,
+            "b": 0
+          },
+          {
+            "x": 4.079848008479034,
+            "y": -1.375,
+            "b": 0
+          }
+        ],
+        "isClosed": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 8,
+      "method": "solid.helical_extrude",
+      "params": {
+        "name": "flatGroove",
+        "profile": "flatProfile",
+        "axis": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "direction": [
+            0,
+            0,
+            1
+          ]
+        },
+        "angle": 5400,
+        "pitch": 1.5
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 9,
+      "method": "solid.boolean",
+      "params": {
+        "op": "difference",
+        "a": "rod",
+        "b": "flatGroove",
+        "name": "boltFlatRoot",
+        "rebind": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 10,
+      "method": "sketch.create",
+      "params": {
+        "name": "ridgeProfile",
+        "plane": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xAxis": [
+            1,
+            0,
+            0
+          ],
+          "yAxis": [
+            0,
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 11,
+      "method": "sketch.add_polycurve",
+      "params": {
+        "sketch": {
+          "name": "ridgeProfile"
+        },
+        "vertices": [
+          {
+            "x": 4.029848008479034,
+            "y": -2.153867513459481,
+            "b": 0
+          },
+          {
+            "x": 5.0,
+            "y": -1.59375,
+            "b": 0
+          },
+          {
+            "x": 5.0,
+            "y": -1.40625,
+            "b": 0
+          },
+          {
+            "x": 4.029848008479034,
+            "y": -0.8461324865405186,
+            "b": 0
+          }
+        ],
+        "isClosed": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 12,
+      "method": "solid.helical_extrude",
+      "params": {
+        "name": "ridge",
+        "profile": "ridgeProfile",
+        "axis": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "direction": [
+            0,
+            0,
+            1
+          ]
+        },
+        "angle": 5400,
+        "pitch": 1.5
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 13,
+      "method": "solid.cylinder",
+      "params": {
+        "name": "core",
+        "start": [
+          0,
+          0,
+          -3
+        ],
+        "end": [
+          0,
+          0,
+          23.0
+        ],
+        "radius": 4.079848008479034
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 14,
+      "method": "solid.boolean",
+      "params": {
+        "op": "union",
+        "a": "core",
+        "b": "ridge",
+        "name": "longBolt",
+        "rebind": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 15,
+      "method": "solid.cylinder",
+      "params": {
+        "name": "clip",
+        "start": [
+          0,
+          0,
+          0
+        ],
+        "end": [
+          0,
+          0,
+          20.0
+        ],
+        "radius": 6
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 16,
+      "method": "solid.boolean",
+      "params": {
+        "op": "intersect",
+        "a": "longBolt",
+        "b": "clip",
+        "name": "boltFromRidge",
+        "rebind": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 17,
+      "method": "document.commit_objects",
+      "params": {
+        "objects": "boltRoundRoot"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 18,
+      "method": "document.commit_objects",
+      "params": {
+        "objects": "boltFlatRoot"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 19,
+      "method": "document.commit_objects",
+      "params": {
+        "objects": "boltFromRidge"
+      }
+    }
+  ]
+}
