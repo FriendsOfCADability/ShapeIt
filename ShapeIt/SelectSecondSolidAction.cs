@@ -16,13 +16,16 @@ namespace ShapeIt
         private Solid secondSolid;
         private BooleanOperation.Operation operation;
         private GeoObjectInput selectSolid;
+        private readonly System.Action<Solid>? onSubtracted;
         public override string GetID()
         {
             return "Parametrics.SecondSolid";
         }
 
-        public SelectSecondSolidAction(Solid firstSolid, BooleanOperation.Operation operation)
+        /// <param name="onSubtracted">called with the subtracted solid, when a difference has been made and the solid has been removed from the model</param>
+        public SelectSecondSolidAction(Solid firstSolid, BooleanOperation.Operation operation, System.Action<Solid>? onSubtracted = null)
         {
+            this.onSubtracted = onSubtracted;
             this.firstSolid = firstSolid;
             this.operation = operation;
             secondSolid = null;
@@ -124,6 +127,7 @@ namespace ShapeIt
                                 for (int i = 0; i < difference.Length; i++)
                                     owner.Add(difference[i]);
                             }
+                            onSubtracted?.Invoke(secondSolid);
                         }
                         break;
                     case Operation.clip: // misused for splitting here

@@ -88,9 +88,17 @@
     <label>Körper [[K]]</label>
     <info>Untermenü für den Körper</info>
   </data>
+  <data name="MenuId.LastOperands">
+    <label>Letzte Operanden einfügen</label>
+    <info>Die zuletzt abgezogenen Körper: sie werden beim Abziehen aus dem Modell entfernt und können hier wieder eingefügt werden</info>
+  </data>
+  <data name="MenuId.LastOperands.Solid">
+    <label>Körper</label>
+    <info>Diesen abgezogenen Körper wieder in das Modell einfügen</info>
+  </data>
   <data name="MenuId.Solid.RemoveFrom">
     <label>Vom Körper abziehen (spezifizieren)</label>
-    <info>Dieser Körper wird von einem anderen Körper abgezogen, den Sie im nächsten Schritt spezifizieren</info>
+    <info>Von diesem Körper wird ein anderer Körper abgezogen, den Sie im nächsten Schritt spezifizieren</info>
   </data>
   <data name="MenuId.Solid.RemoveFromAll">
     <label>Von überlappenden Körpern abziehen[[S]]</label>

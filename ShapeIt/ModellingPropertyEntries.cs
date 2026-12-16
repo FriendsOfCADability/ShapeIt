@@ -310,6 +310,7 @@ namespace ShapeIt
         private void OnProjectOpened(Project theProject, IFrame theFrame)
         {
             LayerProperties.EnsureExists(theProject);
+            ForgetOperands(); // their layers and colors belong to the previous project
             theProject.GetModel(0).RemovingGeoObjectEvent += OnObjectRemoved;
             MCPServer previous = mcpServer;
             mcpServer = new MCPServer(theFrame, theProject, this);
@@ -647,12 +648,12 @@ namespace ShapeIt
         // This object is not shown on the property page itself: it only is the (invisible) root of the tree of entries,
         // its sub entries are the first level entries of the page (see ShowEntries).
         public override PropertyEntryType Flags => PropertyEntryType.HasSubEntries;
-        public override IPropertyEntry[] SubItems => subEntries.ToArray();
+        public override IPropertyEntry[] SubItems => PermanentEntries.Concat(subEntries).ToArray();
 
         private readonly List<IPropertyEntry> entriesOnPage = new List<IPropertyEntry>(); // the first level entries, which have been added to propertyPage
 
         /// <summary>
-        /// Shows the current <see cref="subEntries"/> as first level entries on the property page <paramref name="pp"/>,
+        /// Shows the <see cref="PermanentEntries"/> and the current <see cref="subEntries"/> as first level entries on the property page <paramref name="pp"/>,
         /// replacing the entries shown before. <see cref="PropertyEntryImpl.propertyPage"/> is set while the entries are shown,
         /// also when there are none. No entry is selected afterwards.
         /// </summary>
@@ -671,7 +672,8 @@ namespace ShapeIt
                 pp.OnPreProcessKeyDown += OnPreProcessKeyDown;
                 pp.OnSelectionChanged += OnSelectionChanged;
             }
-            entriesOnPage.AddRange(subEntries);
+            UpdatePermanentEntries();
+            entriesOnPage.AddRange(SubItems);
             foreach (IPropertyEntry entry in entriesOnPage) pp.Add(entry, false); // keeps the open state of the entry
             // Add selects the added entry, but no entry may have the focus until the caller or the user selects one: a selected
             // entry shows its feedback (e.g. "show hidden objects" highlights the hidden objects) and determines the targets of
@@ -830,7 +832,7 @@ namespace ShapeIt
             }
             // what to focus after the selection changed?
             IPropertyEntry? pe = FirstLevelEntryOf(FocusedEntry);
-            if (pe != null) resourceIdOfLastSelectedCategory = pe.ResourceId; // resource id of what is currently selected, if objectsUnderCursor was removed
+            if (pe != null && subEntries.Contains(pe)) resourceIdOfLastSelectedCategory = pe.ResourceId; // resource id of what is currently selected, if objectsUnderCursor was removed
 
 
             Axis clickBeam = Axis.InvalidAxis;
@@ -883,57 +885,6 @@ namespace ShapeIt
                 currentlySelected.Clear();
                 currentlySelected.UnionWith(objectsUnderCursor);
                 selectedSameSurfaceBudies = sameSurfaceBudies;
-            }
-
-            {   // test, whethere there are hidden objects and if so, make a menu to show them
-                bool thereAreHiddenObjects = false;
-                Model m = Frame.Project.GetActiveModel();
-                foreach (IGeoObject go in m.AllObjects)
-                {   // hidden objects are in a layer named "CADability.Hidden" and contain a reference to their original layer
-                    if (go.Layer != null && go.Layer.Name == "CADability.Hidden")
-                    {
-                        thereAreHiddenObjects = true;
-                        break;
-                    }
-                }
-                if (thereAreHiddenObjects)
-                {
-                    DirectMenuEntry showHiddenObjects = new DirectMenuEntry("MenuId.ShowHidden");
-                    showHiddenObjects.ExecuteMenu = (frame) =>
-                    {
-                        foreach (IGeoObject go in m.AllObjects)
-                        {   // restore the original layer and remove the reference to it in the user data
-                            if (go.Layer != null && go.Layer.Name == "CADability.Hidden")
-                            {
-                                Layer layer = null;
-                                if (go.UserData.ContainsData("CADability.OriginalLayer")) layer = go.UserData.GetData("CADability.OriginalLayer") as Layer;
-                                else layer = frame.Project.StyleList.GetDefault(Style.EDefaultFor.Solids).Layer;
-                                if (layer == null) layer = frame.Project.LayerList.Current;
-                                go.Layer = layer;
-                                go.UserData.Remove("CADability.OriginalLayer");
-                            }
-                        }
-                        Clear();
-                        return true;
-                    };
-                    showHiddenObjects.IsSelected = (selected, frame) =>
-                    {
-                        feedback.Clear();
-                        if (selected)
-                        {
-                            foreach (IGeoObject go in m.AllObjects)
-                            {   // restore the original layer and remove the reference to it in the user data
-                                if (go.Layer != null && go.Layer.Name == "CADability.Hidden" && go.UserData.ContainsData("CADability.OriginalLayer"))
-                                {
-                                    feedback.ShadowFaces.Add(go);
-                                }
-                            }
-                        }
-                        feedback.Refresh();
-                        return true;
-                    };
-                    subEntries.Add(showHiddenObjects);
-                }
             }
 
             // show actions for all vertices, edges, faces and curves in 
@@ -1906,13 +1857,13 @@ namespace ShapeIt
         private void Clear()
         {
             IPropertyEntry? pe = FirstLevelEntryOf(FocusedEntry);
-            if (pe != null) resourceIdOfLastSelectedCategory = pe.ResourceId; // resource id of what is currently selected before clearing the selection
+            if (pe != null && subEntries.Contains(pe)) resourceIdOfLastSelectedCategory = pe.ResourceId; // resource id of what is currently selected before clearing the selection
 
             IPropertyPage pp = propertyPage;
             if (pp != null)
             {
                 subEntries.Clear();
-                ShowEntries(pp); // the page is empty now, the selected entry is unselected there
+                ShowEntries(pp); // only the permanent entries are left on the page, the selected entry is unselected there
             }
             // the selection is gone: without this, a later Ctrl+click would add to the stale objects, and the MCP server
             // would still report them (they may have been removed from the model, see OnObjectRemoved)
@@ -2461,7 +2412,7 @@ namespace ShapeIt
                     mhSubtractFrom.ExecuteMenu = (frame) =>
                     {
                         this.Clear();
-                        frame.SetAction(new SelectSecondSolidAction(sld, BooleanOperation.Operation.difference));
+                        frame.SetAction(new SelectSecondSolidAction(sld, BooleanOperation.Operation.difference, subtracted => RememberOperands(subtracted)));
                         return true;
                     };
                     mhSubtractFrom.IsSelected = ShowThis;
@@ -2471,6 +2422,7 @@ namespace ShapeIt
                     {
                         this.Clear();
                         NewBooleanOperation.OperateWithMany(sld, otherSolids, cadFrame, "MenuId.Solid.RemoveFromAll");
+                        RememberOperands(sld);
                         return true;
                     };
                     mhSubtractFromAll.IsSelected = ShowThisAndAll;
@@ -2480,6 +2432,7 @@ namespace ShapeIt
                     {
                         this.Clear();
                         NewBooleanOperation.OperateWithMany(sld, otherSolids, cadFrame, "MenuId.Solid.RemoveAll");
+                        RememberOperands(otherSolids.ToArray());
                         return true;
                     };
                     mhSubtractAllFromThis.IsSelected = ShowThisAndAll;
@@ -4046,18 +3999,16 @@ namespace ShapeIt
                     }
                     return true;
                 case "MenuId.ShowHidden":
-                    {
-                        Model m = Frame.Project.GetActiveModel();
-                        foreach (IGeoObject go in m.AllObjects)
-                        {
-                            if (go.UserData.ContainsData("CADability.OriginalLayer"))
-                            {
-                                Layer? layer = go.UserData.GetData("CADability.OriginalLayer") as Layer;
-                                if (layer != null) go.Layer = layer;
-                            }
-                        }
-                        // if (cadFrame.ActiveView is ModelView mv) mv.SetLayerVisibility(layer, true);
-                    }
+                    ShowHiddenObjects();
+                    HiddenObjectsChanged();
+                    return true;
+                case "MenuId.Edit.Undo": // handled here instead of by the project, because it may hide or show objects
+                    Frame.Project.Undo.UndoLastStep();
+                    HiddenObjectsChanged();
+                    return true;
+                case "MenuId.Edit.Redo":
+                    Frame.Project.Undo.RedoLastStep();
+                    HiddenObjectsChanged();
                     return true;
                 case "MenuId.Object.Move":
                     {

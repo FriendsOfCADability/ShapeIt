@@ -88,9 +88,17 @@
 		<label>Solid</label>
 		<info>submenu for the solid</info>
 	</data>
+	<data name="MenuId.LastOperands">
+		<label>Insert last operands</label>
+		<info>The solids subtracted last: subtracting removes them from the model, here they can be inserted again</info>
+	</data>
+	<data name="MenuId.LastOperands.Solid">
+		<label>Solid</label>
+		<info>Insert this subtracted solid into the model again</info>
+	</data>
 	<data name="MenuId.Solid.RemoveFrom">
 		<label>Subtract from Solid (Specify)</label>
-		<info>This solid will be subtracted from another solid you will specify in the next step</info>
+		<info>Another solid, which you will specify in the next step, will be subtracted from this solid</info>
 	</data>
 	<data name="MenuId.Solid.RemoveFromAll">
 		<label>Subtract from Overlapping</label>
