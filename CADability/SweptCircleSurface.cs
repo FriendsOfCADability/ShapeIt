@@ -485,7 +485,12 @@ namespace CADability.GeoObject
 
         public override ISurface GetModified(ModOp m)
         {
-            if (m.IsIsogonal) return new SweptCircleSurface(spine.CloneModified(m), m.Factor * radius) { preciseSpine = ModifiedPreciseSpine(m) };
+            if (m.IsIsogonal)
+            {
+                SweptCircleSurface res = (SweptCircleSurface)Clone();
+                res.Modify(m);
+                return res;
+            }
             else throw new NotImplementedException();
         }
 
@@ -1211,7 +1216,9 @@ namespace CADability.GeoObject
         public override ISurface Clone()
         {
             // share the evaluation spine, it is expensive to calculate
-            return new SweptCircleSurface(spine, radius) { preciseSpine = preciseSpine };
+            // the normal must be taken over: recalculated from the spine it may have the opposite direction (e.g. after
+            // a reflection), which changes the v parametrization and with it every 2d curve on this surface
+            return new SweptCircleSurface(spine, radius) { preciseSpine = preciseSpine, normal = normal };
         }
         public override void Modify(ModOp m)
         {
@@ -1221,6 +1228,12 @@ namespace CADability.GeoObject
                 spine = spine.CloneModified(m);
                 radius = m.Factor * radius;
                 normal = m * normal;
+                // The circles are oriented by the frame (x, y) with y = normal ^ tangent and x = sign(radius) * tangent ^ y.
+                // A reflection reverses cross products: with the modified normal and tangent y would become -m*y. Reversing
+                // the sign of the radius as well gives x' = -m*x, y' = -m*y and radius' * (x', y') = radius * m*(x, y): every
+                // uv position stays where it was. The surface normal is reversed by the reflection as it should be, and
+                // Solid.Modify reverses the orientation of the shell.
+                if (m.Determinant < 0) radius = -radius;
             }
             else
             {
