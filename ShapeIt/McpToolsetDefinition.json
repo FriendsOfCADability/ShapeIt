@@ -4371,7 +4371,7 @@
 							"z"
 						],
 						"additionalProperties": false,
-						"description": "Non-uniform scale factors along the global axes. Supported for solids whose faces are planes, cylinders, cones, spheres, NURBS, extrusion or ruled surfaces; otherwise an error is returned. None of them may be 0."
+						"description": "Non-uniform scale factors along the global axes. Supported for solids whose faces are planes, cylinders, spheres, NURBS, extrusion or ruled surfaces; otherwise an error is returned. None of them may be 0."
 					},
 					"name": {
 						"type": "string",

@@ -1,5 +1,5 @@
 {
-  "Description": "transform.reflect and transform.scale for solids. An asymmetric part (box with a cylinder on top) is reflected at a plane, at an axis (rotation by 180 degrees) and in place at the standard plane XY, scaled by 2, by -1 (point reflection) and non-uniformly; a sphere is scaled to an ellipsoid, a thread is reflected and scaled. Finally the invalid calls: non-uniform scaling of a thread and a torus, a factor of 0, factor together with factors, reflect with both or none of plane and axis3D.",
+  "Description": "transform.reflect and transform.scale for solids. An asymmetric part (box with a cylinder on top) is reflected at a plane, at an axis (rotation by 180 degrees) and in place at the standard plane XY, scaled by 2, by -1 (point reflection) and non-uniformly; a sphere is scaled to an ellipsoid, a thread is reflected and scaled. Finally the invalid calls: non-uniform scaling of a thread, a torus and a cone, a factor of 0, factor together with factors, reflect with both or none of plane and axis3D.",
   "Expected": "The extents show the reflections, the volumes are exact: part 1000 + 90*PI, scaled by 2 eight times that, the non-uniform scaling (2, 1, 0.5) keeps it, the ellipsoid 4/3*PI*5^3*6. The invalid calls report an error.",
   "Actual (before the fix)": "transform.reflect did nothing for solids and gave no error; also the plane and axis3D parameters were never read (GetOptionalPlane and GetOptionalAxis3D had the condition inverted). transform.scale threw NotImplementedException.",
   "CaseStatus": "Ok",
@@ -14,7 +14,8 @@
     "ellipsoid",
     "thread",
     "threadMirrored",
-    "threadScaled"
+    "threadScaled",
+    "coneScaled"
   ],
   "ExpectError": [
     {
@@ -40,9 +41,30 @@
     {
       "id": 26,
       "code": "either 'plane' or 'axis3D'"
+    },
+    {
+      "id": 28,
+      "code": "Non-uniform scaling is not supported"
     }
   ],
   "Baseline": {
+    "coneScaled": {
+      "verified": "2026-12-20: volume checked against the exact value 31365.661, extent checked by hand",
+      "consistent": "true",
+      "faces": "3",
+      "edges": "2",
+      "poleVertices": "0",
+      "vertices": "2",
+      "holeLoops": "1",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "31365.6610534",
+      "area": "5809.94675465",
+      "edgeLength": "175.929188601",
+      "extent": "-20, -20, 0, 20, 20, 48",
+      "surfaces": "ConicalSurface:1 PlaneSurface:2"
+    },
     "ellipsoid": {
       "verified": "2026-12-20: volume checked against the exact value 3141.593, extent checked by hand",
       "consistent": "true",
@@ -712,6 +734,60 @@
       "params": {
         "objects": "part",
         "name": "nothing"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 27,
+      "method": "solid.cone",
+      "params": {
+        "name": "cone",
+        "start": [
+          0,
+          0,
+          0
+        ],
+        "radiusStart": 10,
+        "end": [
+          0,
+          0,
+          24
+        ],
+        "radiusEnd": 4
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 28,
+      "method": "transform.scale",
+      "params": {
+        "objects": "cone",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "factors": {
+          "x": 1,
+          "y": 2,
+          "z": 1
+        },
+        "name": "nothing"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 29,
+      "method": "transform.scale",
+      "params": {
+        "objects": "cone",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "factor": 2,
+        "name": "coneScaled"
       }
     }
   ]

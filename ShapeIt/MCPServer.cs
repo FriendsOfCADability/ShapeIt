@@ -5490,13 +5490,15 @@ namespace ShapeIt
         #region Transform operations
 
         /// <summary>
-        /// The surfaces which stay what they are under a non-uniform scaling: planes, elliptic cylinders, cones and ellipsoids
-        /// are described by an affine map of the unit surface, NURBS and the extrusion and ruled surfaces by their curves.
+        /// The surfaces which stay what they are under a non-uniform scaling: planes, elliptic cylinders and ellipsoids are
+        /// described by an affine map of the unit surface, NURBS and the extrusion and ruled surfaces by their curves.
         /// A torus or a pipe would no longer be one, and helical surfaces cannot even represent a scaling across the axis.
+        /// Cones are excluded although an elliptic cone is an affine map of the unit cone as well: scaled cones were often
+        /// inconsistent or, worse, consistent with a wrong volume.
         /// </summary>
         private static bool StaysValidWithNonUniformScaling(ISurface surface)
         {
-            return surface is PlaneSurface || surface is CylindricalSurface || surface is ConicalSurface || surface is SphericalSurface
+            return surface is PlaneSurface || surface is CylindricalSurface || surface is SphericalSurface
                 || surface is NurbsSurface || surface is SurfaceOfLinearExtrusion || surface is RuledSurface;
         }
 
