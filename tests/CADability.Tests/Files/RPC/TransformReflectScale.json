@@ -1,0 +1,718 @@
+{
+  "Description": "transform.reflect and transform.scale for solids. An asymmetric part (box with a cylinder on top) is reflected at a plane, at an axis (rotation by 180 degrees) and in place at the standard plane XY, scaled by 2, by -1 (point reflection) and non-uniformly; a sphere is scaled to an ellipsoid, a thread is reflected and scaled. Finally the invalid calls: non-uniform scaling of a thread and a torus, a factor of 0, factor together with factors, reflect with both or none of plane and axis3D.",
+  "Expected": "The extents show the reflections, the volumes are exact: part 1000 + 90*PI, scaled by 2 eight times that, the non-uniform scaling (2, 1, 0.5) keeps it, the ellipsoid 4/3*PI*5^3*6. The invalid calls report an error.",
+  "Actual (before the fix)": "transform.reflect did nothing for solids and gave no error; also the plane and axis3D parameters were never read (GetOptionalPlane and GetOptionalAxis3D had the condition inverted). transform.scale threw NotImplementedException.",
+  "CaseStatus": "Ok",
+  "Verify": [
+    "part",
+    "partMirrored",
+    "partTurned",
+    "partScaled",
+    "partPoint",
+    "partStretched",
+    "partInPlace",
+    "ellipsoid",
+    "thread",
+    "threadMirrored",
+    "threadScaled"
+  ],
+  "ExpectError": [
+    {
+      "id": 20,
+      "code": "Non-uniform scaling is not supported"
+    },
+    {
+      "id": 22,
+      "code": "Non-uniform scaling is not supported"
+    },
+    {
+      "id": 23,
+      "code": "must not be 0"
+    },
+    {
+      "id": 24,
+      "code": "either 'factor' or 'factors'"
+    },
+    {
+      "id": 25,
+      "code": "either 'plane' or 'axis3D'"
+    },
+    {
+      "id": 26,
+      "code": "either 'plane' or 'axis3D'"
+    }
+  ],
+  "Baseline": {
+    "ellipsoid": {
+      "verified": "2026-12-20: volume checked against the exact value 3141.593, extent checked by hand",
+      "consistent": "true",
+      "faces": "2",
+      "edges": "1",
+      "poleVertices": "0",
+      "vertices": "1",
+      "holeLoops": "0",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "3141.59292643",
+      "area": "1222.0537593",
+      "edgeLength": "102.868641369",
+      "extent": "-5, -10, -15, 5, 10, 15",
+      "surfaces": "SphericalSurface:2"
+    },
+    "part": {
+      "verified": "2026-12-20: volume checked against the exact value 1282.743, extent checked by hand",
+      "consistent": "true",
+      "faces": "8",
+      "edges": "14",
+      "poleVertices": "0",
+      "vertices": "10",
+      "holeLoops": "2",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1282.74333882",
+      "area": "888.495559215",
+      "edgeLength": "177.699111843",
+      "extent": "0, 0, 0, 20, 10, 15",
+      "surfaces": "CylindricalSurface:1 PlaneSurface:7"
+    },
+    "partInPlace": {
+      "verified": "2026-12-20: volume checked against the exact value 1282.743, extent checked by hand",
+      "consistent": "true",
+      "faces": "8",
+      "edges": "14",
+      "poleVertices": "0",
+      "vertices": "10",
+      "holeLoops": "2",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1282.74333882",
+      "area": "888.495559215",
+      "edgeLength": "177.699111843",
+      "extent": "-6.12323399574E-16, 0, -15, 20, 10, 0",
+      "surfaces": "CylindricalSurface:1 PlaneSurface:7"
+    },
+    "partMirrored": {
+      "verified": "2026-12-20: volume checked against the exact value 1282.743, extent checked by hand",
+      "consistent": "true",
+      "faces": "8",
+      "edges": "14",
+      "poleVertices": "0",
+      "vertices": "10",
+      "holeLoops": "2",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1282.74333882",
+      "area": "888.495559215",
+      "edgeLength": "177.699111843",
+      "extent": "-20, 0, 0, 0, 10, 15",
+      "surfaces": "CylindricalSurface:1 PlaneSurface:7"
+    },
+    "partPoint": {
+      "verified": "2026-12-20: volume checked against the exact value 1282.743, extent checked by hand",
+      "consistent": "true",
+      "faces": "8",
+      "edges": "14",
+      "poleVertices": "0",
+      "vertices": "10",
+      "holeLoops": "2",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1282.74333882",
+      "area": "888.495559215",
+      "edgeLength": "177.699111843",
+      "extent": "-20, -10, -15, 0, 0, 0",
+      "surfaces": "CylindricalSurface:1 PlaneSurface:7"
+    },
+    "partScaled": {
+      "verified": "2026-12-20: volume checked against the exact value 10261.947, extent checked by hand",
+      "consistent": "true",
+      "faces": "8",
+      "edges": "14",
+      "poleVertices": "0",
+      "vertices": "10",
+      "holeLoops": "2",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "10261.9467106",
+      "area": "3553.98223686",
+      "edgeLength": "355.398223686",
+      "extent": "0, 0, 0, 40, 20, 30",
+      "surfaces": "CylindricalSurface:1 PlaneSurface:7"
+    },
+    "partStretched": {
+      "verified": "2026-12-20: volume checked against the exact value 1282.743, extent checked by hand",
+      "consistent": "true",
+      "faces": "8",
+      "edges": "14",
+      "poleVertices": "0",
+      "vertices": "10",
+      "holeLoops": "2",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1282.74333882",
+      "area": "1195.32672331",
+      "edgeLength": "267.943703891",
+      "extent": "0, 0, 0, 40, 10, 7.5",
+      "surfaces": "CylindricalSurface:1 PlaneSurface:7"
+    },
+    "partTurned": {
+      "verified": "2026-12-20: volume checked against the exact value 1282.743, extent checked by hand",
+      "consistent": "true",
+      "faces": "8",
+      "edges": "14",
+      "poleVertices": "0",
+      "vertices": "10",
+      "holeLoops": "2",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "1282.74333882",
+      "area": "888.495559215",
+      "edgeLength": "177.699111843",
+      "extent": "-20, -10, 0, 0, 2.44929359829E-15, 15",
+      "surfaces": "CylindricalSurface:1 PlaneSurface:7"
+    },
+    "thread": {
+      "verified": "2026-12-20: volume equal to the thread (mirrored) or 1/8 of it (scaled by 0.5), extent checked by hand",
+      "consistent": "true",
+      "faces": "6",
+      "edges": "12",
+      "poleVertices": "0",
+      "vertices": "8",
+      "holeLoops": "0",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "57.8053048261",
+      "area": "300.611713058",
+      "edgeLength": "347.047214622",
+      "extent": "-5, -5, 0, 5, 5, 5.7",
+      "surfaces": "CylindricalSurface:2 HelicalSweepSurface:2 PlaneSurface:2"
+    },
+    "threadMirrored": {
+      "verified": "2026-12-20: volume equal to the thread (mirrored) or 1/8 of it (scaled by 0.5), extent checked by hand",
+      "consistent": "true",
+      "faces": "6",
+      "edges": "12",
+      "poleVertices": "0",
+      "vertices": "8",
+      "holeLoops": "0",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "57.8053048261",
+      "area": "300.611713058",
+      "edgeLength": "347.047214622",
+      "extent": "-5, -5, 0, 5, 5, 5.7",
+      "surfaces": "CylindricalSurface:2 HelicalSweepSurface:2 PlaneSurface:2"
+    },
+    "threadScaled": {
+      "verified": "2026-12-20: volume equal to the thread (mirrored) or 1/8 of it (scaled by 0.5), extent checked by hand",
+      "consistent": "true",
+      "faces": "6",
+      "edges": "12",
+      "poleVertices": "0",
+      "vertices": "8",
+      "holeLoops": "0",
+      "euler": "2",
+      "closed": "true",
+      "openEdges": "0",
+      "volume": "7.22566310326",
+      "area": "75.1529282645",
+      "edgeLength": "173.523607311",
+      "extent": "-2.5, -2.5, 0, 2.5, 2.5, 2.85",
+      "surfaces": "CylindricalSurface:2 HelicalSweepSurface:2 PlaneSurface:2"
+    }
+  },
+  "RPCCalls": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "solid.box",
+      "params": {
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "sizeX": 20,
+        "sizeY": 10,
+        "sizeZ": 5,
+        "name": "box"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "solid.cylinder",
+      "params": {
+        "name": "cyl",
+        "start": [
+          15,
+          5,
+          0
+        ],
+        "end": [
+          15,
+          5,
+          15
+        ],
+        "radius": 3
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "solid.boolean",
+      "params": {
+        "op": "union",
+        "a": "box",
+        "b": "cyl",
+        "name": "part",
+        "rebind": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "method": "transform.reflect",
+      "params": {
+        "objects": "part",
+        "plane": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xAxis": [
+            0,
+            1,
+            0
+          ],
+          "yAxis": [
+            0,
+            0,
+            1
+          ]
+        },
+        "name": "partMirrored"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "method": "transform.reflect",
+      "params": {
+        "objects": "part",
+        "axis3D": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "direction": [
+            0,
+            0,
+            1
+          ]
+        },
+        "name": "partTurned"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "method": "transform.scale",
+      "params": {
+        "objects": "part",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "factor": 2,
+        "name": "partScaled"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "method": "transform.scale",
+      "params": {
+        "objects": "part",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "factor": -1,
+        "name": "partPoint"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 8,
+      "method": "transform.scale",
+      "params": {
+        "objects": "part",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "factors": {
+          "x": 2,
+          "y": 1,
+          "z": 0.5
+        },
+        "name": "partStretched"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 9,
+      "method": "solid.box",
+      "params": {
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "sizeX": 20,
+        "sizeY": 10,
+        "sizeZ": 5,
+        "name": "box2"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 10,
+      "method": "solid.cylinder",
+      "params": {
+        "name": "cyl2",
+        "start": [
+          15,
+          5,
+          0
+        ],
+        "end": [
+          15,
+          5,
+          15
+        ],
+        "radius": 3
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 11,
+      "method": "solid.boolean",
+      "params": {
+        "op": "union",
+        "a": "box2",
+        "b": "cyl2",
+        "name": "partInPlace",
+        "rebind": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 12,
+      "method": "transform.reflect",
+      "params": {
+        "objects": "partInPlace",
+        "plane": {
+          "standard": "XY"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 13,
+      "method": "solid.sphere",
+      "params": {
+        "center": [
+          0,
+          0,
+          0
+        ],
+        "radius": 5,
+        "name": "sphere"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 14,
+      "method": "transform.scale",
+      "params": {
+        "objects": "sphere",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "factors": {
+          "x": 1,
+          "y": 2,
+          "z": 3
+        },
+        "name": "ellipsoid"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 15,
+      "method": "sketch.create",
+      "params": {
+        "name": "p",
+        "plane": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xAxis": [
+            1,
+            0,
+            0
+          ],
+          "yAxis": [
+            0,
+            0,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 16,
+      "method": "sketch.add_polycurve",
+      "params": {
+        "sketch": {
+          "name": "p"
+        },
+        "vertices": [
+          {
+            "x": 4,
+            "y": 0,
+            "b": 0
+          },
+          {
+            "x": 5,
+            "y": 0.5,
+            "b": 0
+          },
+          {
+            "x": 5,
+            "y": 0.7,
+            "b": 0
+          },
+          {
+            "x": 4,
+            "y": 1.2,
+            "b": 0
+          }
+        ],
+        "isClosed": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 17,
+      "method": "solid.helical_extrude",
+      "params": {
+        "name": "thread",
+        "profile": "p",
+        "axis": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "direction": [
+            0,
+            0,
+            1
+          ]
+        },
+        "angle": 1080,
+        "pitch": 1.5
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 18,
+      "method": "transform.reflect",
+      "params": {
+        "objects": "thread",
+        "plane": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xAxis": [
+            1,
+            0,
+            0
+          ],
+          "yAxis": [
+            0,
+            0,
+            1
+          ]
+        },
+        "name": "threadMirrored"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 19,
+      "method": "transform.scale",
+      "params": {
+        "objects": "thread",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "factor": 0.5,
+        "name": "threadScaled"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 20,
+      "method": "transform.scale",
+      "params": {
+        "objects": "thread",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "factors": {
+          "x": 1,
+          "y": 1,
+          "z": 2
+        },
+        "name": "nothing"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 21,
+      "method": "solid.torus",
+      "params": {
+        "center": [
+          0,
+          0,
+          0
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "majorRadius": 10,
+        "minorRadius": 2,
+        "name": "torus"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 22,
+      "method": "transform.scale",
+      "params": {
+        "objects": "torus",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "factors": {
+          "x": 1,
+          "y": 2,
+          "z": 1
+        },
+        "name": "nothing"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 23,
+      "method": "transform.scale",
+      "params": {
+        "objects": "part",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "factor": 0,
+        "name": "nothing"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 24,
+      "method": "transform.scale",
+      "params": {
+        "objects": "part",
+        "origin": [
+          0,
+          0,
+          0
+        ],
+        "factor": 2,
+        "factors": {
+          "x": 1,
+          "y": 2,
+          "z": 3
+        },
+        "name": "nothing"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 25,
+      "method": "transform.reflect",
+      "params": {
+        "objects": "part",
+        "plane": {
+          "standard": "XY"
+        },
+        "axis3D": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "direction": [
+            0,
+            0,
+            1
+          ]
+        },
+        "name": "nothing"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 26,
+      "method": "transform.reflect",
+      "params": {
+        "objects": "part",
+        "name": "nothing"
+      }
+    }
+  ]
+}

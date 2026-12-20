@@ -868,7 +868,7 @@ namespace ShapeIt
         {
             JsonElement axisEl = obj;
             if (prop != null && !obj.TryGetProperty(prop, out axisEl)) return def;
-            if (axisEl.ValueKind != JsonValueKind.Undefined) return def; // maybe undefined obj
+            if (axisEl.ValueKind == JsonValueKind.Undefined) return def; // maybe undefined obj
             return RequireAxis3D(obj, prop);
         }
 
@@ -894,7 +894,7 @@ namespace ShapeIt
         {
             JsonElement planeEl = obj;
             if (prop != null && !obj.TryGetProperty(prop, out planeEl)) return def;
-            if (planeEl.ValueKind != JsonValueKind.Undefined) return def; // maybe undefined obj
+            if (planeEl.ValueKind == JsonValueKind.Undefined) return def; // maybe undefined obj
             return RequirePlane(obj, prop);
         }
 
@@ -5489,9 +5489,85 @@ namespace ShapeIt
 
         #region Transform operations
 
+        /// <summary>
+        /// The surfaces which stay what they are under a non-uniform scaling: planes, elliptic cylinders, cones and ellipsoids
+        /// are described by an affine map of the unit surface, NURBS and the extrusion and ruled surfaces by their curves.
+        /// A torus or a pipe would no longer be one, and helical surfaces cannot even represent a scaling across the axis.
+        /// </summary>
+        private static bool StaysValidWithNonUniformScaling(ISurface surface)
+        {
+            return surface is PlaneSurface || surface is CylindricalSurface || surface is ConicalSurface || surface is SphericalSurface
+                || surface is NurbsSurface || surface is SurfaceOfLinearExtrusion || surface is RuledSurface;
+        }
+
         private void TransformScaleImpl(JsonElement objectsEl, GeoPoint center, double factor, JsonElement factorsEl, string name, string copySuffix)
         {
-            throw new NotImplementedException();
+            bool hasFactors = factorsEl.ValueKind == JsonValueKind.Object;
+            if (double.IsNaN(factor) == !hasFactors) throw new JsonRpcException("E_INVALID_PARAMS", "Provide either 'factor' or 'factors'.");
+            double fx = factor, fy = factor, fz = factor;
+            if (hasFactors)
+            {
+                fx = RequireDouble(factorsEl, "x");
+                fy = RequireDouble(factorsEl, "y");
+                fz = RequireDouble(factorsEl, "z");
+            }
+            foreach (double f in new[] { fx, fy, fz })
+            {
+                if (double.IsNaN(f) || double.IsInfinity(f) || Math.Abs(f) < Precision.eps) throw new JsonRpcException("E_INVALID_PARAMS", "The scaling factors must not be 0.");
+            }
+            bool uniform = fx == fy && fy == fz;
+            // a negative factor also reflects, Solid.Modify keeps the faces oriented outwards
+            ModOp scale = uniform ? ModOp.Scale(center, fx)
+                : ModOp.Translate(center - GeoPoint.Origin) * ModOp.Scale(fx, fy, fz) * ModOp.Translate(GeoPoint.Origin - center);
+            List<Solid> solids = IterateObjectRefs<Solid>(objectsEl).ToList();
+            if (solids.Count == 0) throw new JsonRpcException("E_INVALID_PARAMS", "No solids to scale.");
+            if (!uniform)
+            {   // check everything before anything is changed, the originals may be modified in place
+                foreach (Solid solid in solids)
+                {
+                    string[] unsupported = solid.Shells.SelectMany(sh => sh.Faces).Select(f => f.Surface)
+                        .Where(s => !StaysValidWithNonUniformScaling(s)).Select(s => s.GetType().Name).Distinct().ToArray();
+                    if (unsupported.Length > 0) throw new JsonRpcException("E_OPERATION_FAILED",
+                        $"Non-uniform scaling is not supported for solids with faces of the type {string.Join(", ", unsupported)}. Use a uniform 'factor'.");
+                    bool wasValid = solid.Shells.All(sh => sh.OpenEdges.Length == 0 && sh.CheckConsistency());
+                    bool isValid;
+                    try
+                    {
+                        Solid test = (Solid)solid.Clone();
+                        test.Modify(scale);
+                        isValid = test.Shells.All(sh => sh.OpenEdges.Length == 0 && sh.CheckConsistency());
+                    }
+                    catch (Exception e) when (e is not JsonRpcException)
+                    {
+                        isValid = false;
+                    }
+                    // e.g. edges which are intersection curves of a cone are rejected by InterpolatedDualSurfaceCurve
+                    if (wasValid && !isValid) throw new JsonRpcException("E_OPERATION_FAILED", "Non-uniform scaling of this solid failed. Use a uniform 'factor'.");
+                }
+            }
+            TransformSolids(objectsEl, solids, scale, name, copySuffix);
+        }
+
+        /// <summary>
+        /// Modifies the <paramref name="solids"/> in place or, when a <paramref name="name"/> is given, copies of them, which
+        /// are stored under this name (and each one under name + copySuffix, as rotate and move do).
+        /// </summary>
+        private void TransformSolids(JsonElement objectsEl, List<Solid> solids, ModOp m, string name, string copySuffix)
+        {
+            bool copy = !string.IsNullOrEmpty(name);
+            List<Solid> modified = [];
+            foreach (Solid s in solids)
+            {
+                Solid? target = copy ? s.Clone() as Solid : s;
+                if (target == null) continue;
+                target.Modify(m);
+                modified.Add(target);
+                if (copy && !string.IsNullOrEmpty(copySuffix)) namedItems[name + copySuffix] = target;
+            }
+            if (copy) namedItems[name] = modified;
+            // Without a name the originals were changed in place, so nothing was written to
+            // namedItems; report the affected items explicitly.
+            else foreach (string modifiedName in AllNames(objectsEl)) NoteModifiedInPlace(modifiedName);
         }
 
         private void TransformReflectImpl(JsonElement objectsEl, Plane plane, Axis axis3d, Axis2D axis2d, string name, string copySuffix)
@@ -5500,7 +5576,12 @@ namespace ShapeIt
             if (objects.Count == 0) throw new JsonRpcException("E_INVALID_PARAMS", "No objects to reflect.");
             if (objects[0] is Solid)
             {   // 3d reflection
-
+                if (plane.IsValid() == axis3d.IsValid) throw new JsonRpcException("E_INVALID_PARAMS", "For a 3D reflection, provide either 'plane' or 'axis3D'.");
+                // the reflection at a line is the rotation by 180° around it
+                ModOp reflect = plane.IsValid() ? ModOp.ReflectPlane(plane) : ModOp.Rotate(axis3d.Location, axis3d.Direction, SweepAngle.Opposite);
+                List<Solid> solids = objects.OfType<Solid>().ToList();
+                if (solids.Count != objects.Count) throw new JsonRpcException("E_INVALID_PARAMS", "A 3D reflection cannot be applied to sketch entities.");
+                TransformSolids(objectsEl, solids, reflect, name, copySuffix);
             }
             else
             {   // 2d reflection

@@ -4281,7 +4281,7 @@
 					},
 					"axis3D": {
 						"$ref": "#/types/Axis3",
-						"description": "Reflection on a 3d axis. "
+						"description": "Reflection on a 3d axis, i.e. the rotation by 180° around it. Provide either plane or axis3D for solids."
 					},
 					"axis2D": {
 						"$ref": "#/types/Axis2",
@@ -4350,7 +4350,7 @@
 					},
 					"factor": {
 						"$ref": "#/types/ExpressionNumber",
-						"description": "Uniform scale factor."
+						"description": "Uniform scale factor. A negative factor also reflects at the origin. Must not be 0."
 					},
 					"factors": {
 						"type": "object",
@@ -4370,7 +4370,8 @@
 							"y",
 							"z"
 						],
-						"additionalProperties": false
+						"additionalProperties": false,
+						"description": "Non-uniform scale factors along the global axes. Supported for solids whose faces are planes, cylinders, cones, spheres, NURBS, extrusion or ruled surfaces; otherwise an error is returned. None of them may be 0."
 					},
 					"name": {
 						"type": "string",
