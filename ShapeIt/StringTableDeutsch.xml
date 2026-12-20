@@ -357,6 +357,43 @@
   <data name="ShapeIt.RestoreAfterCrash">
     <label>Datei "{0}" wiederherstellen?</label>
   </data>
+  <data name="MenuId.File.AutoSaves">
+    <label>Automatisch gesicherte Versionen…</label>
+    <info>Stände öffnen, die automatisch gesichert wurden: verworfene Änderungen und Sicherungen nach einem Absturz</info>
+  </data>
+  <data name="AutoSave.RestoreAfterCrash">
+    <label>ShapeIt wurde nicht ordnungsgemäß beendet. Den automatisch gesicherten Stand von "{0}" ({1}) wiederherstellen?</label>
+  </data>
+  <data name="AutoSave.OpenFailed">
+    <label>Die Sicherung "{0}" konnte nicht geöffnet werden.</label>
+  </data>
+  <data name="AutoSave.Unnamed">
+    <label>(unbenannt)</label>
+  </data>
+  <data name="AutoSave.State.Discarded">
+    <label>verworfen</label>
+  </data>
+  <data name="AutoSave.State.Crashed">
+    <label>Absturz</label>
+  </data>
+  <data name="AutoSave.Dialog.Title">
+    <label>Automatisch gesicherte Versionen</label>
+  </data>
+  <data name="AutoSave.Dialog.Hint">
+    <label>ShapeIt sichert das geöffnete Projekt regelmäßig in eine eigene Datei, die Originaldatei bleibt dabei unverändert. Ein geöffneter Stand gilt als geändert: Erst "Speichern" überschreibt die Originaldatei, "Speichern unter" legt eine neue an. Verworfene Stände werden nach {0} Tagen gelöscht.</label>
+  </data>
+  <data name="AutoSave.Dialog.Open">
+    <label>Öffnen</label>
+  </data>
+  <data name="AutoSave.Dialog.Delete">
+    <label>Löschen</label>
+  </data>
+  <data name="AutoSave.Dialog.Folder">
+    <label>Ordner anzeigen</label>
+  </data>
+  <data name="AutoSave.Dialog.Close">
+    <label>Schließen</label>
+  </data>
   <data name="ShapeIt.LayerProperties">
     <label>Ebenen</label>
     <info>Sichtbarkeit und Selektierbarkeit der Ebenen des Projekts</info>

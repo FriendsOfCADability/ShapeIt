@@ -17,7 +17,8 @@ public partial class MainWindow : Window, ICommandHandler
 {
     private CadFrame? cadFrame;
     private ModellingPropertyEntries? modellingPropertyEntries;
-    private DateTime lastSaved;
+    private AutoSaveManager? autoSave;
+    private DispatcherTimer? autoSaveTimer;
     private ToolBars? toolBars;
     private DispatcherTimer? toolbarUpdateTimer;
     // Checkable "View → Toolbars" entries, paired with their toolbar name.
@@ -81,6 +82,17 @@ public partial class MainWindow : Window, ICommandHandler
         cadFrame.ProjectClosedEvent += OnProjectClosed;
         cadFrame.ProjectOpenedEvent += OnProjectOpened;
 
+        // 3a. Automatic backup of the open project into a separate file (the original file stays
+        //     untouched). Subscribed before step 5, so the first project gets a session as well.
+        //     A backup is only written while no action is running, otherwise temporary objects
+        //     of the action would end up in the file.
+        autoSave = new AutoSaveManager(() => cadFrame.ActiveAction is SelectAction);
+        cadFrame.ProjectClosedEvent += (project, _) => autoSave.OnProjectClosed(project);
+        cadFrame.ProjectOpenedEvent += (project, _) => autoSave.OnProjectOpened(project);
+        autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        autoSaveTimer.Tick += (_, _) => autoSave.Tick();
+        autoSaveTimer.Start();
+
         // 4. Wire up the progress bar so long operations (e.g. STEP import) show feedback.
         cadFrame.ProgressAction = (show, percent, title) =>
         {
@@ -99,18 +111,18 @@ public partial class MainWindow : Window, ICommandHandler
         // 5. Create a new project — this sets cadFrame.ActiveView, which is required
         //    by ModellingPropertyEntries (feedback.Attach calls view.Canvas.Frame…).
         cadFrame.GenerateNewProject();
-        lastSaved = DateTime.Now;
 
         // 6. Remove the generic "View" tab added by FrameImpl; ShapeIt manages views.
         cadFrame.ControlCenter.RemovePropertyPage("View");
 
-        // 7. Best-effort crash saver. AppDomain.UnhandledException covers background-thread
-        //    crashes (cross-platform), but UI-thread exceptions are routed through Avalonia's
-        //    dispatcher and never reach it — so we also hook Dispatcher.UIThread.UnhandledException.
-        //    We do NOT set e.Handled there: we only save, then let the app crash, because
-        //    continuing after an unhandled exception would run on corrupted state.
-        AppDomain.CurrentDomain.UnhandledException += (_, _) => SaveCrashBackup();
-        Dispatcher.UIThread.UnhandledException += (_, _) => SaveCrashBackup();
+        // 7. Best-effort crash saver, in addition to the periodic backup. AppDomain.UnhandledException
+        //    covers background-thread crashes (cross-platform), but UI-thread exceptions are routed
+        //    through Avalonia's dispatcher and never reach it — so we also hook
+        //    Dispatcher.UIThread.UnhandledException. We do NOT set e.Handled there: we only save,
+        //    then let the app crash, because continuing after an unhandled exception would run on
+        //    corrupted state.
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => autoSave?.SaveOnCrash();
+        Dispatcher.UIThread.UnhandledException += (_, _) => autoSave?.SaveOnCrash();
 
         // 8. Wire up the ShapeIt modelling property page.
         //    ActiveView is guaranteed non-null after step 5.
@@ -132,15 +144,18 @@ public partial class MainWindow : Window, ICommandHandler
             // "Exit" cannot be handled by CADability.dll. Closing the main window triggers
             // OnClosing → SaveModified (save-on-exit prompt), like Application.Exit() in WinForms.
             if (menuId == "MenuId.App.Exit") { processed = true; Close(); }
+            else if (menuId == AutoSavesMenuId) { processed = true; _ = ShowAutoSavesAsync(); }
         };
         cadFrame.UpdateCommandEvent += (string menuId, CommandState state, ref bool processed) =>
         {
             if (modellingPropertyEntries.OnUpdateCommand(menuId, state)) processed = true;
+            else if (menuId == AutoSavesMenuId) { state.Enabled = true; processed = true; }
         };
 
         // 9. After a previous crash, offer to restore the auto-saved project (mirrors
-        //    MainForm.OnShown in the WinForms variant).
+        //    MainForm.OnShown in the WinForms variant), then remove outdated backups.
         CheckForCrashRestore();
+        autoSave.CleanUp();
 
         // 10. Leichtgewichtige Update-Pruefung (nur Windows; nicht blockierend, best-effort).
         //     Liest latest.txt vom Server und bietet bei neuer Version die Download-Seite an.
@@ -180,6 +195,16 @@ public partial class MainWindow : Window, ICommandHandler
             extrasPopup.AppendChild(debugItem);
         }
 #endif
+
+        // "File → Automatically saved versions…" (Avalonia only, the WinForms variant has no
+        // automatic backup): insert it behind "Save as".
+        XmlNode? saveAs = doc.SelectSingleNode("Menus/MainMenu/Popup[@MenuId='MenuId.File']/MenuItem[@MenuId='MenuId.File.Save.As']");
+        if (saveAs?.ParentNode != null)
+        {
+            XmlElement autoSavesItem = doc.CreateElement("MenuItem");
+            autoSavesItem.SetAttribute("MenuId", AutoSavesMenuId);
+            saveAs.ParentNode.InsertAfter(autoSavesItem, saveAs);
+        }
 
         MenuResource.SetMenuResource(doc);
         MenuWithHandler[] menuDef = MenuResource.LoadMenuDefinition("SDI Menu", true, cadFrame!);
@@ -387,71 +412,62 @@ public partial class MainWindow : Window, ICommandHandler
 
     private void OnProjectOpened(Project project, IFrame frame)
     {
-        lastSaved = DateTime.Now;
         Title = AppVersion.Title(project.FileName);
     }
 
-    private static string CrashDir => Path.Combine(Path.GetTempPath(), "ShapeIt");
-    private static string CrashMarker => Path.Combine(CrashDir, "Crash.txt");
+    // ── Automatic backup ───────────────────────────────────────────────────
 
-    // Writes the current project to a temp file and drops a marker so the next start can offer
-    // to restore it. Cross-platform: all paths are built with Path.Combine (no literal '\').
-    // May be invoked from any thread, so it must not touch UI; best-effort, never throws.
-    private void SaveCrashBackup()
+    private const string AutoSavesMenuId = "MenuId.File.AutoSaves";
+
+    // On startup, if the previous run crashed, offer to restore the newest backup it left. All
+    // crashed sessions are marked as offered, so the question is asked only once; they stay
+    // available in "File → Automatically saved versions…".
+    private void CheckForCrashRestore()
     {
-        if (cadFrame?.Project == null) return;
+        if (cadFrame == null || autoSave == null) return;
         try
         {
-            Directory.CreateDirectory(CrashDir);
-
-            string originalName = cadFrame.Project.FileName;
-            string fn;
-            if (string.IsNullOrEmpty(originalName))
-            {
-                fn = "crash_" + DateTime.Now.ToString("yyMMddHHmm") + ".cdb.json";
-                originalName = "unknown";
-            }
-            else
-            {
-                string baseName = Path.GetFileNameWithoutExtension(
-                    Path.GetFileNameWithoutExtension(originalName)); // strip .cdb.json
-                fn = baseName + "_X.cdb.json";
-            }
-
-            string backupPath = Path.Combine(CrashDir, fn);
-            cadFrame.Project.WriteToFile(backupPath);
-            File.WriteAllText(CrashMarker, originalName + "\n" + backupPath);
+            var crashed = autoSave.CrashedSessions();
+            if (crashed.Count == 0) return;
+            foreach (var info in crashed) AutoSaveManager.SetState(info, AutoSaveState.Crashed);
+            AutoSaveInfo newest = crashed[0];
+            string ask = StringTable.GetFormattedString("AutoSave.RestoreAfterCrash",
+                AutoSaveWindow.DisplayName(newest), newest.SavedAt.ToString("g"));
+            if (cadFrame.UIService.ShowMessageBox(ask, "ShapeIt",
+                    CADability.Substitutes.MessageBoxButtons.YesNo) == CADability.Substitutes.DialogResult.Yes)
+                OpenBackup(newest);
         }
         catch { /* best-effort */ }
     }
 
-    // On startup, if a crash marker exists, ask the user whether to restore the auto-saved
-    // project (mirrors MainForm.OnShown). The marker is always deleted afterwards.
-    private void CheckForCrashRestore()
+    private async System.Threading.Tasks.Task ShowAutoSavesAsync()
     {
-        if (cadFrame == null || !File.Exists(CrashMarker)) return;
-        try
+        if (autoSave == null) return;
+        var dlg = new AutoSaveWindow(autoSave);
+        AutoSaveInfo? selected = await dlg.ShowDialog<AutoSaveInfo?>(this);
+        if (selected != null) OpenBackup(selected);
+    }
+
+    // Opens a backup as a modified project. Its FileName is the original file, so the original
+    // only changes when the user saves; "Save as" stores it elsewhere.
+    private void OpenBackup(AutoSaveInfo info)
+    {
+        if (cadFrame == null) return;
+        if (cadFrame.Project != null && !cadFrame.Project.SaveModified()) return; // cancelled
+        Project? restored;
+        try { restored = AutoSaveManager.Restore(info); }
+        catch { restored = null; }
+        if (restored == null)
         {
-            string[] lines = File.ReadAllLines(CrashMarker);
-            if (lines.Length == 2 && File.Exists(lines[1]))
-            {
-                string ask = StringTable.GetFormattedString("ShapeIt.RestoreAfterCrash", lines[0]);
-                if (cadFrame.UIService.ShowMessageBox(ask, "ShapeIt",
-                        CADability.Substitutes.MessageBoxButtons.YesNo) == CADability.Substitutes.DialogResult.Yes)
-                {
-                    cadFrame.Project = Project.ReadFromFile(lines[1]);
-                    // line[0] is "unknown" when the crashed project had no file yet — leave the
-                    // restored project unnamed in that case so a later save prompts for a path.
-                    if (lines[0] != "unknown")
-                    {
-                        cadFrame.Project.FileName = lines[0];
-                        Title = AppVersion.Title(lines[0]);
-                    }
-                }
-            }
-            File.Delete(CrashMarker);
+            cadFrame.UIService.ShowMessageBox(StringTable.GetFormattedString("AutoSave.OpenFailed", info.BackupFile),
+                "ShapeIt", CADability.Substitutes.MessageBoxButtons.OK);
+            return;
         }
-        catch { /* best-effort */ }
+        cadFrame.Project = restored; // starts a new backup session for the restored project
+        restored.IsModified = true;
+        // The new session holds the data from now on: it is written on a crash and kept when the
+        // changes are discarded, so the old backup is no longer needed.
+        AutoSaveManager.DeleteSession(info.Id);
     }
 
     // ── Shutdown ───────────────────────────────────────────────────────────
@@ -466,6 +482,9 @@ public partial class MainWindow : Window, ICommandHandler
             base.OnClosing(e);
             return;
         }
+        // deletes the backup when the project was saved, keeps it when the changes were discarded
+        autoSaveTimer?.Stop();
+        autoSave?.OnApplicationClosing();
 
         // Persist toolbar layout (order + visibility) to CADability.GlobalSettings.json.
         try { Settings.SaveGlobalSettings(); } catch { /* best-effort */ }

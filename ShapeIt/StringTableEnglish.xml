@@ -357,6 +357,43 @@
 	<data name="ShapeIt.RestoreAfterCrash">
 		<label>Restore file "{0}" ?</label>
 	</data>
+	<data name="MenuId.File.AutoSaves">
+		<label>Automatically saved versions…</label>
+		<info>Open states that were saved automatically: discarded changes and backups after a crash</info>
+	</data>
+	<data name="AutoSave.RestoreAfterCrash">
+		<label>ShapeIt was not shut down properly. Restore the automatically saved state of "{0}" ({1})?</label>
+	</data>
+	<data name="AutoSave.OpenFailed">
+		<label>The backup "{0}" could not be opened.</label>
+	</data>
+	<data name="AutoSave.Unnamed">
+		<label>(unnamed)</label>
+	</data>
+	<data name="AutoSave.State.Discarded">
+		<label>discarded</label>
+	</data>
+	<data name="AutoSave.State.Crashed">
+		<label>crash</label>
+	</data>
+	<data name="AutoSave.Dialog.Title">
+		<label>Automatically saved versions</label>
+	</data>
+	<data name="AutoSave.Dialog.Hint">
+		<label>ShapeIt regularly saves the open project to a separate file; the original file stays unchanged. An opened state counts as modified: only "Save" overwrites the original file, "Save as" creates a new one. Discarded states are deleted after {0} days.</label>
+	</data>
+	<data name="AutoSave.Dialog.Open">
+		<label>Open</label>
+	</data>
+	<data name="AutoSave.Dialog.Delete">
+		<label>Delete</label>
+	</data>
+	<data name="AutoSave.Dialog.Folder">
+		<label>Show folder</label>
+	</data>
+	<data name="AutoSave.Dialog.Close">
+		<label>Close</label>
+	</data>
 	<data name="ShapeIt.LayerProperties">
 		<label>Layers</label>
 		<info>Visibility and selectability of the project's layers</info>
