@@ -3254,7 +3254,9 @@ namespace CADability.GeoObject
             if (!(umax > umin) || !(vmax > vmin)) return null;
             if (double.IsInfinity(umax - umin) || double.IsInfinity(vmax - vmin)) return null;
             const int initialIntervals = 8;
-            const int maxIntervals = 400; // per direction, avoids absurd surfaces, there the precision may not be reached
+            // Avoids absurd surfaces, there the precision may not be reached. The limit is the number of grid points and not the
+            // number of intervals per direction: the flank of a long thread needs many intervals along the helix, but only a few across.
+            const int maxGridPoints = 401 * 401;
             const int maxSplit = 16; // the h^4 prediction is not reliable at kinks or with very large deviations
             Dictionary<(double, double), GeoPoint> samples = new Dictionary<(double, double), GeoPoint>();
             GeoPoint Sample(double u, double v)
@@ -3315,7 +3317,7 @@ namespace CADability.GeoObject
                     refinedV = Refine(vs, vCellError);
                 }
                 if (refinedU.Count == us.Count && refinedV.Count == vs.Count) return res; // precise enough
-                if (refinedU.Count > maxIntervals + 1 || refinedV.Count > maxIntervals + 1) return res; // give up refining
+                if ((long)refinedU.Count * refinedV.Count > maxGridPoints) return res; // give up refining
                 us = refinedU;
                 vs = refinedV;
             }
