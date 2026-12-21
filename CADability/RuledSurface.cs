@@ -212,8 +212,34 @@ namespace CADability
                 return secondCurve;
             }
         }
+        /// <summary>
+        /// The exact NURBS surface of the cone connecting a single point with an ellipse (or circle) or a BSpline. Null in
+        /// all other cases.
+        /// </summary>
+        private NurbsSurface MakeExactCone()
+        {
+            bool firstIsPoint = IsPoint(firstCurve);
+            if (firstIsPoint == IsPoint(secondCurve)) return null;
+            GeoPoint apex = firstIsPoint ? firstCurve.StartPoint : secondCurve.StartPoint;
+            ICurve directrix = firstIsPoint ? secondCurve : firstCurve;
+            BSpline bsp = directrix is Ellipse ellipse ? ellipse.ToBSpline() : directrix as BSpline;
+            if (bsp == null || bsp.IsClosed) return null;
+            bsp.GetData(out GeoPoint[] curvePoles, out double[] curveWeights, out double[] curveKnots, out int degree);
+            GeoPoint[,] poles = new GeoPoint[curvePoles.Length, 2];
+            double[,] weights = new double[curvePoles.Length, 2];
+            int apexIndex = firstIsPoint ? 0 : 1;
+            for (int i = 0; i < curvePoles.Length; ++i)
+            {
+                poles[i, apexIndex] = apex;
+                poles[i, 1 - apexIndex] = curvePoles[i];
+                weights[i, 0] = weights[i, 1] = curveWeights == null ? 1.0 : curveWeights[i]; // same weights, so the v lines are straight and linear
+            }
+            return new NurbsSurface(poles, weights, curveKnots, new double[] { 0.0, 0.0, 1.0, 1.0 }, degree, 1, false, false);
+        }
         internal NurbsSurface MakeNurbsSurface()
         {
+            NurbsSurface cone = MakeExactCone();
+            if (cone != null) return cone;
             // zwei Splines mit gleicher Anzahl von Polen machen, die von 0 bis 1 gehen und einen maximalen Fehler haben
             int n = 2;
             Nurbs<GeoPoint, GeoPointPole> nurbs1 = null;
@@ -429,6 +455,23 @@ namespace CADability
             umax = 1.0;
             vmin = 0.0;
             vmax = 1.0;
+        }
+        /// <summary>
+        /// Overrides <see cref="CADability.GeoObject.ISurfaceImpl.GetVSingularities ()"/>. When one of the two curves is a
+        /// single point, the surface is a general cone with this point as its apex.
+        /// </summary>
+        public override double[] GetVSingularities()
+        {
+            bool firstIsPoint = IsPoint(firstCurve);
+            bool secondIsPoint = IsPoint(secondCurve);
+            if (firstIsPoint && secondIsPoint) return new double[] { 0.0, 1.0 };
+            if (firstIsPoint) return new double[] { 0.0 };
+            if (secondIsPoint) return new double[] { 1.0 };
+            return new double[0];
+        }
+        private static bool IsPoint(ICurve curve)
+        {   // a line of length 0, see Make3D.MakeRuledShell
+            return curve is Line line && Precision.IsEqual(line.StartPoint, line.EndPoint);
         }
         /// <summary>
         /// Overrides <see cref="CADability.GeoObject.ISurfaceImpl.GetPlaneIntersection (PlaneSurface, double, double, double, double, double)"/>

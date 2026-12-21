@@ -5158,6 +5158,26 @@ namespace CADability.GeoObject
                 return RuledSurfaceMode.notRuled;
             }
         }
+        /// <summary>
+        /// At a pole one of the parameters is arbitrary. If <paramref name="curve"/> starts or ends at a pole, this parameter of
+        /// <paramref name="sp"/> or <paramref name="ep"/> is replaced by the one in the middle of the curve.
+        /// </summary>
+        private void AdjustEndsAtPoles(ICurve curve, double precision, ref GeoPoint2D sp, ref GeoPoint2D ep)
+        {
+            double eps = precision == 0 ? Precision.eps : precision;
+            foreach (double u in GetUSingularities())
+            {
+                GeoPoint pole = PointAt(new GeoPoint2D(u, vKnots[0]));
+                if ((pole | curve.StartPoint) < 10 * eps) sp.y = PositionOf(curve.PointAt(0.5)).y;
+                if ((pole | curve.EndPoint) < 10 * eps) ep.y = PositionOf(curve.PointAt(0.5)).y;
+            }
+            foreach (double v in GetVSingularities())
+            {
+                GeoPoint pole = PointAt(new GeoPoint2D(uKnots[0], v));
+                if ((pole | curve.StartPoint) < 10 * eps) sp.x = PositionOf(curve.PointAt(0.5)).x;
+                if ((pole | curve.EndPoint) < 10 * eps) ep.x = PositionOf(curve.PointAt(0.5)).x;
+            }
+        }
         public override ICurve2D GetProjectedCurve(ICurve curve, double precision)
         {
             if (hasSimpleSurface && simpleSurface is PlaneSurface)
@@ -5198,46 +5218,7 @@ namespace CADability.GeoObject
                     {
                         GeoPoint2D sp = PositionOf(curve.StartPoint);
                         GeoPoint2D ep = PositionOf(curve.EndPoint);
-                        double[] us = GetUSingularities();
-                        double[] vs = GetVSingularities();
-                        double eps = precision;
-                        if (eps == 0) eps = Precision.eps;
-                        if (us.Length > 0)
-                        {
-                            double v = vKnots[0];
-                            for (int i = 0; i < us.Length; i++)
-                            {
-                                GeoPoint pole = PointAt(new GeoPoint2D(us[i], v));
-                                if ((pole | curve.StartPoint) < 10 * eps)
-                                {
-                                    GeoPoint2D mp = PositionOf(curve.PointAt(0.5));
-                                    sp.y = mp.y;
-                                }
-                                if ((pole | curve.EndPoint) < 10 * eps)
-                                {
-                                    GeoPoint2D mp = PositionOf(curve.PointAt(0.5));
-                                    ep.y = mp.y;
-                                }
-                            }
-                        }
-                        if (vs.Length > 0)
-                        {
-                            double u = uKnots[0];
-                            for (int i = 0; i < vs.Length; i++)
-                            {
-                                GeoPoint pole = PointAt(new GeoPoint2D(u, vs[i]));
-                                if ((pole | curve.StartPoint) < 10 * eps)
-                                {
-                                    GeoPoint2D mp = PositionOf(curve.PointAt(0.5));
-                                    sp.x = mp.x;
-                                }
-                                if ((pole | curve.EndPoint) < 10 * eps)
-                                {
-                                    GeoPoint2D mp = PositionOf(curve.PointAt(0.5));
-                                    ep.x = mp.x;
-                                }
-                            }
-                        }
+                        AdjustEndsAtPoles(curve, precision, ref sp, ref ep);
                         if (Math.Abs(sp.x - ep.x) < uSpan * 1e-5 || Math.Abs(sp.y - ep.y) < vSpan * 1e-5) testLine = new Line2D(sp, ep);
                     }
                     if (testLine != null && testLine.StartPoint.x >= uKnots[0] - uSpan * 1e-5 && testLine.StartPoint.x <= uKnots[uKnots.Length - 1] + uSpan * 1e-5 && testLine.StartPoint.y >= vKnots[0] - vSpan * 1e-5 && testLine.StartPoint.y <= vKnots[vKnots.Length - 1] + vSpan * 1e-5)
@@ -5360,6 +5341,7 @@ namespace CADability.GeoObject
                 {
                     GeoPoint2D sp = PositionOf(curve.StartPoint);
                     GeoPoint2D ep = PositionOf(curve.EndPoint);
+                    AdjustEndsAtPoles(curve, precision, ref sp, ref ep); // e.g. the lines on a cone, which meet at the apex
                     if (Math.Abs(sp.x - ep.x) < uSpan * 1e-5 || Math.Abs(sp.y - ep.y) < vSpan * 1e-5) return new Line2D(sp, ep);
                 }
             }

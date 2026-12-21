@@ -696,8 +696,10 @@ namespace CADability.GeoObject
             throw new NotImplementedException();
         }
         /// <summary>
-        /// Connects the two wires with a ruled surface. The two wires must have the same number of segments.
-        /// Each segment of the first path is connected with the segment with the same index of the second path.
+        /// Connects the two wires with a ruled surface. When the two wires have the same number of
+        /// segments, each segment of the first path is connected with the segment with the same index of the second path.
+        /// Otherwise the segments are matched automatically (see <see cref="MatchSegments"/>), and a segment without a
+        /// counterpart is connected with a vertex of the other path. The two paths are not modified.
         /// Both pathes must be closed. A solid is returned bound by the faces of the two pathes and the ruled
         /// surfaces. If there is an error null will be returned
         /// </summary>
@@ -713,8 +715,10 @@ namespace CADability.GeoObject
             return null;
         }
         /// <summary>
-        /// Connects the two wires with a ruled surface. The two wires must have the same number of segments.
-        /// Each segment of the first path is connected with the segment with the same index of the second path.
+        /// Connects the two wires with a ruled surface. When the two wires have the same number of
+        /// segments, each segment of the first path is connected with the segment with the same index of the second path.
+        /// Otherwise the segments are matched automatically (see <see cref="MatchSegments"/>), and a segment without a
+        /// counterpart is connected with a vertex of the other path. The two paths are not modified.
         /// The pathes may be open or closed. the ruled surfaces will be returned as a shell.
         /// If there is an error null will be returned
         /// </summary>
@@ -737,6 +741,9 @@ namespace CADability.GeoObject
         }
         internal static IGeoObject MakeRuledShellX(Path firstPath, Path secondPath, bool makeSolid, Project project) // ersetzt später obiges
         {
+            firstPath = firstPath.Clone() as Path; // the paths are split, reversed and permuted here, leave the originals unchanged
+            secondPath = secondPath.Clone() as Path;
+            bool matchSegments = false; // different number of segments: some segments must be connected with a vertex
             firstPath.Flatten(); // Flatten hopefully removes too short segments
             secondPath.Flatten(); // and splits polylines to its segments
             if (firstPath.CurveCount != secondPath.CurveCount)
@@ -765,12 +772,8 @@ namespace CADability.GeoObject
                     secondPath.Set(splitted);
                 }
                 else
-                {   // two path with different number of segments
-                    // we would need a general rule how to split the paths
-                    // if the user needs more control, she should split the two paths in part so we always have a single segment path for firstPath or second path
-                    // (firstPath as ICurve).PositionAtLength(0);
-                    // (firstPath as ICurve).Split()
-                    return null;
+                {   // each path has more than one segment
+                    matchSegments = true;
                 }
             }
             if (firstPath.IsClosed && firstPath.Count == 1)
@@ -793,7 +796,7 @@ namespace CADability.GeoObject
                 double a2 = Border.SignedArea((secondPath.GetProjectedCurve(pln) as Path2D).SubCurves);
                 if (Math.Sign(a1) != Math.Sign(a2)) (secondPath as ICurve).Reverse();
             }
-            if (firstPath.IsClosed && secondPath.IsClosed)
+            if (!matchSegments && firstPath.IsClosed && secondPath.IsClosed)
             {   // find the shortest connection of the vertices of the two paths. 
                 // 
                 double mindist = double.MaxValue;
@@ -817,12 +820,18 @@ namespace CADability.GeoObject
                 secondPath.CyclicalPermutation(secondStartInd);
             }
 
-            Edge[] edges = new Edge[firstPath.CurveCount + 1];
-            for (int i = 0; i < firstPath.CurveCount; ++i)
+            List<RuledPair> pairs;
+            if (matchSegments) pairs = MatchSegments(firstPath, secondPath);
+            else
             {
-                Line l3d = Line.Construct();
-                l3d.SetTwoPoints(firstPath.Curve(i).StartPoint, secondPath.Curve(i).StartPoint);
-                edges[i] = new Edge(null, l3d);
+                pairs = new List<RuledPair>();
+                for (int i = 0; i < firstPath.CurveCount; ++i) pairs.Add(new RuledPair(firstPath.Curves[i], secondPath.Curves[i]));
+            }
+
+            Edge[] edges = new Edge[pairs.Count + 1];
+            for (int i = 0; i < pairs.Count; ++i)
+            {
+                edges[i] = new Edge(null, Line.TwoPoints(pairs[i].FirstStart, pairs[i].SecondStart));
             }
             if (firstPath.IsClosed && secondPath.IsClosed)
             {
@@ -830,49 +839,73 @@ namespace CADability.GeoObject
             }
             else
             {
-                Line l3d = Line.Construct();
-                l3d.SetTwoPoints(firstPath.Curve(firstPath.CurveCount - 1).EndPoint, secondPath.Curve(firstPath.CurveCount - 1).EndPoint);
-                edges[edges.Length - 1] = new Edge(null, l3d);
+                edges[edges.Length - 1] = new Edge(null, Line.TwoPoints(pairs[pairs.Count - 1].FirstEnd, pairs[pairs.Count - 1].SecondEnd));
             }
             Shell shell = Shell.Construct();
-            List<Face> faces = new List<Face>(firstPath.CurveCount);
+            List<Face> faces = new List<Face>(pairs.Count);
             List<Edge> upperEdges = new List<Edge>();
             List<Edge> lowerEdges = new List<Edge>();
 
-            for (int i = 0; i < firstPath.CurveCount; ++i)
+            for (int i = 0; i < pairs.Count; ++i)
             {
-                ISurface rs = MakeRuledSurface(firstPath.Curves[i].Clone(), secondPath.Curves[i].Clone());
-                //RuledSurface rs = new RuledSurface(firstPath.Curves[i].Clone(), secondPath.Curves[i].Clone());
+                RuledPair pair = pairs[i];
+                ISurface rs = pair.MakeSurface();
+                bool hasPole = pair.HasVertex && !(rs is PlaneSurface); // the vertex is a singular line of the ruled surface
                 Face face = Face.Construct();
                 face.Surface = rs;
-                Edge upper = new Edge(null, secondPath.Curves[i].Clone());
-                Edge lower = new Edge(null, firstPath.Curves[i].Clone());
-                upperEdges.Add(upper);
-                lowerEdges.Add(lower);
-                ICurve2D[] cvs2d = new ICurve2D[4];
-                cvs2d[1] = rs.GetProjectedCurve(upper.Curve3D, 0.0);
-                BoundingRect domian = cvs2d[1].GetExtent(); // in case the ruled surface is periodic (typically cylinder or cone)
-                cvs2d[0] = rs.GetProjectedCurve(edges[i + 1].Curve3D, 0.0);
-                SurfaceHelper.AdjustPeriodic(rs, domian, cvs2d[0]);
-                cvs2d[2] = rs.GetProjectedCurve(edges[i].Curve3D, 0.0);
-                SurfaceHelper.AdjustPeriodic(rs, domian, cvs2d[2]);
-                cvs2d[3] = rs.GetProjectedCurve(lower.Curve3D, 0.0);
-                SurfaceHelper.AdjustPeriodic(rs, domian, cvs2d[3]);
-                cvs2d[1].Reverse();
-                cvs2d[2].Reverse();
-                if (Border.SignedArea(cvs2d) < 0.0)
+                // a segment, which is connected with a vertex, has no edge on the other side
+                Edge upper = pair.Second != null ? new Edge(null, pair.Second.Clone()) : null;
+                Edge lower = pair.First != null ? new Edge(null, pair.First.Clone()) : null;
+                if (upper != null) upperEdges.Add(upper);
+                if (lower != null) lowerEdges.Add(lower);
+                ICurve2D[] cvs2d = new ICurve2D[4]; // right, upper, left, lower. Upper or lower is null in a triangular planar face
+                if (hasPole)
+                {   // projecting the connecting lines would yield an arbitrary u at the pole, but here the 2d curves are known
+                    cvs2d[0] = new Line2D(new GeoPoint2D(1.0, 0.0), new GeoPoint2D(1.0, 1.0));
+                    cvs2d[1] = new Line2D(new GeoPoint2D(1.0, 1.0), new GeoPoint2D(0.0, 1.0));
+                    cvs2d[2] = new Line2D(new GeoPoint2D(0.0, 1.0), new GeoPoint2D(0.0, 0.0));
+                    cvs2d[3] = new Line2D(new GeoPoint2D(0.0, 0.0), new GeoPoint2D(1.0, 0.0));
+                    if (rs is ISurfaceImpl si) si.Domain = new BoundingRect(0.0, 0.0, 1.0, 1.0);
+                }
+                else
+                {
+                    if (upper != null) cvs2d[1] = rs.GetProjectedCurve(upper.Curve3D, 0.0);
+                    if (lower != null) cvs2d[3] = rs.GetProjectedCurve(lower.Curve3D, 0.0);
+                    BoundingRect domain = (cvs2d[1] ?? cvs2d[3]).GetExtent(); // in case the ruled surface is periodic (typically cylinder or cone)
+                    cvs2d[0] = rs.GetProjectedCurve(edges[i + 1].Curve3D, 0.0);
+                    SurfaceHelper.AdjustPeriodic(rs, domain, cvs2d[0]);
+                    cvs2d[2] = rs.GetProjectedCurve(edges[i].Curve3D, 0.0);
+                    SurfaceHelper.AdjustPeriodic(rs, domain, cvs2d[2]);
+                    if (cvs2d[3] != null) SurfaceHelper.AdjustPeriodic(rs, domain, cvs2d[3]);
+                    cvs2d[1]?.Reverse();
+                    cvs2d[2].Reverse();
+                }
+                if (Border.SignedArea(cvs2d.Where(c => c != null).ToArray()) < 0.0)
                 {
                     ModOp2D ro = rs.ReverseOrientation();
                     for (int j = 0; j < cvs2d.Length; j++)
                     {
-                        cvs2d[j] = cvs2d[j].GetModified(ro);
+                        if (cvs2d[j] != null) cvs2d[j] = cvs2d[j].GetModified(ro);
                     }
                 }
+                List<Edge> outline = new List<Edge>();
                 edges[i + 1].SetFace(face, cvs2d[0], true);
-                upper.SetFace(face, cvs2d[1].CloneReverse(true), false); // .CloneReverse(true) is necessary, since SetFace reverses it again due to "forward==false"
+                outline.Add(edges[i + 1]);
+                if (upper != null)
+                {
+                    upper.SetFace(face, cvs2d[1].CloneReverse(true), false); // .CloneReverse(true) is necessary, since SetFace reverses it again due to "forward==false"
+                    outline.Add(upper);
+                }
+                else if (hasPole) outline.Add(new Edge(face, null, face, cvs2d[1], true));
                 edges[i].SetFace(face, cvs2d[2].CloneReverse(true), false);
-                lower.SetFace(face, cvs2d[3], true);
-                face.Set(rs, new Edge[] { edges[i + 1], upper, edges[i], lower }, null);
+                outline.Add(edges[i]);
+                if (lower != null)
+                {
+                    lower.SetFace(face, cvs2d[3], true);
+                    outline.Add(lower);
+                }
+                else if (hasPole) outline.Add(new Edge(face, null, face, cvs2d[3], true));
+                face.Set(rs, outline.ToArray(), null);
                 faces.Add(face);
             }
             if (makeSolid && firstPath.IsClosed && secondPath.IsClosed && firstPath.GetPlanarState() == PlanarState.Planar && secondPath.GetPlanarState() == PlanarState.Planar)
@@ -905,6 +938,144 @@ namespace CADability.GeoObject
             shell.SetFaces(faces.ToArray());
             if (project != null) project.SetDefaults(shell);
             return shell;
+        }
+
+        /// <summary>
+        /// Two corresponding parts of the paths of a ruled shell: two segments, or a segment and a vertex of the other
+        /// path. In the latter case the curve on the side of the vertex is null.
+        /// </summary>
+        private readonly struct RuledPair
+        {
+            public readonly ICurve First, Second;
+            private readonly GeoPoint vertex; // only valid, if one of the curves is null
+            public RuledPair(ICurve first, ICurve second)
+            {
+                First = first;
+                Second = second;
+                vertex = GeoPoint.Invalid;
+            }
+            public RuledPair(ICurve first, GeoPoint secondVertex)
+            {
+                First = first;
+                Second = null;
+                vertex = secondVertex;
+            }
+            public RuledPair(GeoPoint firstVertex, ICurve second)
+            {
+                First = null;
+                Second = second;
+                vertex = firstVertex;
+            }
+            public bool HasVertex => First == null || Second == null;
+            public GeoPoint FirstStart => First?.StartPoint ?? vertex;
+            public GeoPoint FirstEnd => First?.EndPoint ?? vertex;
+            public GeoPoint SecondStart => Second?.StartPoint ?? vertex;
+            public GeoPoint SecondEnd => Second?.EndPoint ?? vertex;
+            public ISurface MakeSurface()
+            {
+                if (!HasVertex) return MakeRuledSurface(First.Clone(), Second.Clone());
+                ICurve segment = First ?? Second;
+                if (segment is Line) return new PlaneSurface(new Plane(vertex, segment.StartPoint, segment.EndPoint));
+                ICurve pole = Line.TwoPoints(vertex, vertex);
+                return First == null ? new RuledSurface(pole, segment.Clone()) : new RuledSurface(segment.Clone(), pole);
+            }
+            /// <summary>
+            /// The approximate area of the ruled surface
+            /// </summary>
+            public double Area()
+            {
+                const int n = 16;
+                double area = 0.0;
+                GeoPoint f0 = FirstStart, s0 = SecondStart;
+                for (int i = 1; i <= n; i++)
+                {
+                    double u = (double)i / n;
+                    GeoPoint f1 = First?.PointAt(u) ?? vertex;
+                    GeoPoint s1 = Second?.PointAt(u) ?? vertex;
+                    area += (((f1 - f0) ^ (s0 - f0)).Length + ((s1 - f1) ^ (s0 - f1)).Length) / 2.0;
+                    f0 = f1;
+                    s0 = s1;
+                }
+                return area;
+            }
+        }
+
+        /// <summary>
+        /// Finds the corresponding segments of two paths with a different number of segments. A segment corresponds either to
+        /// a segment or to a vertex of the other path, the order of the segments is respected. The result is the combination
+        /// with the smallest total area of the connecting ruled surfaces. If both paths are closed, all start positions on the
+        /// second path are considered. Both paths must have the same orientation.
+        /// </summary>
+        private static List<RuledPair> MatchSegments(Path firstPath, Path secondPath)
+        {
+            // Two coplanar triangles have the same area as the quadrangle between two parallel lines. This factor
+            // makes the pair of segments win in such a case.
+            const double vertexPenalty = 1.02;
+            ICurve[] first = firstPath.Curves;
+            ICurve[] second = secondPath.Curves;
+            int n = first.Length, m = second.Length;
+            bool closed = firstPath.IsClosed && secondPath.IsClosed;
+            // vertex i is the start point of segment i, vertex n (or m) is the end point of the last segment
+            GeoPoint FirstVertex(int i) => i < n ? first[i].StartPoint : first[n - 1].EndPoint;
+            GeoPoint SecondVertex(int j) => j < m ? second[j].StartPoint : second[m - 1].EndPoint;
+            double[,] segmentSegment = new double[n, m];
+            double[,] segmentVertex = new double[n, m + 1];
+            double[,] vertexSegment = new double[n + 1, m];
+            for (int i = 0; i < n; i++)
+            {
+                for (int j = 0; j < m; j++) segmentSegment[i, j] = new RuledPair(first[i], second[j]).Area();
+                for (int j = 0; j <= m; j++) segmentVertex[i, j] = vertexPenalty * new RuledPair(first[i], SecondVertex(j)).Area();
+            }
+            for (int i = 0; i <= n; i++)
+            {
+                for (int j = 0; j < m; j++) vertexSegment[i, j] = vertexPenalty * new RuledPair(FirstVertex(i), second[j]).Area();
+            }
+
+            // Dynamic programming: area[i, j] is the smallest area connecting the first i segments with the first j segments
+            // (starting at offset) of the second path. Vertex 0 of the first path always corresponds to some vertex of the
+            // second path, so it is sufficient to vary the start position on the second path.
+            double bestArea = double.MaxValue;
+            List<RuledPair> best = null;
+            for (int offset = 0; offset < (closed ? m : 1); offset++)
+            {
+                double[,] area = new double[n + 1, m + 1];
+                int[,] step = new int[n + 1, m + 1]; // 0: segment-segment, 1: segment-vertex, 2: vertex-segment
+                for (int i = 0; i <= n; i++)
+                {
+                    for (int j = 0; j <= m; j++)
+                    {
+                        if (i == 0 && j == 0) continue;
+                        area[i, j] = double.MaxValue;
+                        void Try(double a, int s)
+                        {
+                            if (a < area[i, j])
+                            {
+                                area[i, j] = a;
+                                step[i, j] = s;
+                            }
+                        }
+                        int vertex = closed ? (offset + j) % m : j;
+                        if (i > 0 && j > 0) Try(area[i - 1, j - 1] + segmentSegment[i - 1, (offset + j - 1) % m], 0);
+                        if (i > 0) Try(area[i - 1, j] + segmentVertex[i - 1, vertex], 1);
+                        if (j > 0) Try(area[i, j - 1] + vertexSegment[i, (offset + j - 1) % m], 2);
+                    }
+                }
+                if (area[n, m] >= bestArea) continue;
+                bestArea = area[n, m];
+                best = new List<RuledPair>();
+                for (int i = n, j = m; i > 0 || j > 0;)
+                {
+                    int vertex = closed ? (offset + j) % m : j;
+                    switch (step[i, j])
+                    {
+                        case 0: best.Add(new RuledPair(first[--i], second[(offset + --j) % m])); break;
+                        case 1: best.Add(new RuledPair(first[--i], SecondVertex(vertex))); break;
+                        default: best.Add(new RuledPair(FirstVertex(i), second[(offset + --j) % m])); break;
+                    }
+                }
+                best.Reverse();
+            }
+            return best;
         }
 
         public static ISurface MakeRuledSurface(ICurve curve1, ICurve curve2)
