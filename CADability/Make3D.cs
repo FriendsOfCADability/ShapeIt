@@ -1078,6 +1078,10 @@ namespace CADability.GeoObject
             return best;
         }
 
+        /// <summary>
+        /// Returns the surface which connects the points with the same parameter on both curves by straight lines. This is a plane,
+        /// a cylinder or a cone where possible, otherwise a <see cref="RuledSurface"/>. Both curves must have the same orientation.
+        /// </summary>
         public static ISurface MakeRuledSurface(ICurve curve1, ICurve curve2)
         {
             if (curve1 is Line && curve2 is Line)
@@ -1093,8 +1097,8 @@ namespace CADability.GeoObject
             {
                 Ellipse e1 = curve1 as Ellipse;
                 Ellipse e2 = curve2 as Ellipse;
-                if (e1.IsCircle && e2.IsCircle && Precision.SameDirection(e1.Normal, e2.Normal, false) && Precision.SameDirection(e1.Normal, (e2.Center - e1.Center), false))
-                {   // two circles or circular arcs on a common axis
+                if (e1.IsCircle && e2.IsCircle && Precision.SameDirection(e1.Normal, e2.Normal, false) && Precision.SameDirection(e1.Normal, (e2.Center - e1.Center), false) && SameAngularRange(e1, e2))
+                {   // two circles or circular arcs on a common axis, which are not rotated against each other
                     if (Math.Abs(e1.Radius - e2.Radius) < Precision.eps)
                     {   // a cylinder
                         return new CylindricalSurface(e1.Center, e1.MajorAxis, e1.MinorAxis, e1.Normal);
@@ -1125,6 +1129,23 @@ namespace CADability.GeoObject
                 return new PlaneSurface(commonPlane);
             }
             return new RuledSurface(curve1, curve2);
+        }
+
+        /// <summary>
+        /// Checks whether two circular arcs on a common axis start and end at the same angle and turn in the same direction. Only
+        /// then the lines which connect the points with the same parameter are the generatrices of a cylinder or a cone.
+        /// </summary>
+        private static bool SameAngularRange(Ellipse e1, Ellipse e2)
+        {
+            GeoVector normal = e1.Normal.Normalized;
+            double sweep1 = e1.SweepParameter;
+            double sweep2 = e2.Normal * normal > 0 ? e2.SweepParameter : -e2.SweepParameter;
+            GeoVector start1 = e1.StartPoint - e1.Center, start2 = e2.StartPoint - e2.Center;
+            double startDifference = Math.Atan2((start1 ^ start2) * normal, start1 * start2);
+            double endDifference = startDifference + sweep2 - sweep1;
+            // a line between two points which are rotated by this angle leaves the cylinder (or cone) by less than radius * angle² / 8
+            double maxDifference = Math.Max(Math.Abs(startDifference), Math.Abs(endDifference));
+            return Math.Max(e1.Radius, e2.Radius) * maxDifference * maxDifference / 8.0 < Precision.eps;
         }
 
         /// <summary>

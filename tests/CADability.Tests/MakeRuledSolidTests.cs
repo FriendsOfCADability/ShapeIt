@@ -126,12 +126,12 @@ namespace CADability.Tests
             Assert.AreEqual(volumeBelow, below[0].Volume(1e-4), 1e-4);
         }
 
-        /// <summary>A sector of a disk with its corner at (x, y, z), starting in x direction.</summary>
-        private static Path Sector(double x, double y, double z, double radius, double sweep)
+        /// <summary>A sector of a disk with its corner at (x, y, z), starting in x direction or at the provided angle.</summary>
+        private static Path Sector(double x, double y, double z, double radius, double sweep, double start = 0.0)
         {
             Plane plane = new Plane(new GeoPoint(x, y, z), GeoVector.XAxis, GeoVector.YAxis);
             Ellipse arc = Ellipse.Construct();
-            arc.SetArcPlaneCenterRadiusAngles(plane, plane.Location, radius, 0.0, sweep);
+            arc.SetArcPlaneCenterRadiusAngles(plane, plane.Location, radius, start, sweep);
             Path path = Path.Construct();
             path.Set(new ICurve[] { Line.TwoPoints(plane.Location, arc.StartPoint), arc, Line.TwoPoints(arc.EndPoint, plane.Location) });
             return path;
@@ -171,6 +171,57 @@ namespace CADability.Tests
         {   // the section of the ruled face is close to a circular arc, but it is none
             Solid solid = Make3D.MakeRuledSolid(Sector(0, 0, 0, 5, Math.PI / 2), Sector(0, 0, 2, 4, 0.45 * Math.PI), null);
             AssertCut(solid, GeoPoint.Origin, GeoVector.ZAxis, height, volumeBelow);
+        }
+
+        [TestMethod]
+        [DataRow(5.0, 0.01)]
+        [DataRow(5.0, 0.2)]
+        [DataRow(5.0, -0.2)]
+        [DataRow(5.0, 0.8)]
+        [DataRow(3.0, 0.2)]
+        [DataRow(3.0, 0.8)]
+        public void arcs_on_a_common_axis_rotated_against_each_other(double upperRadius, double rotation)
+        {   // each section is a sector of 90 degrees, its radius is the distance of a connecting line from the axis
+            double volume(double height)
+            {
+                double t = height / 2;
+                double integral = 25 * (t - t * t + t * t * t / 3) + upperRadius * upperRadius * t * t * t / 3
+                    + 2 * 5 * upperRadius * Math.Cos(rotation) * (t * t / 2 - t * t * t / 3);
+                return 2 * Math.PI / 4 * integral;
+            }
+            Solid solid = Make3D.MakeRuledSolid(Sector(0, 0, 0, 5, Math.PI / 2), Sector(0, 0, 2, upperRadius, Math.PI / 2, rotation), null);
+            AssertSound(solid, 5, volume(2));
+            foreach (double height in new[] { 0.5, 1.0, 1.3 })
+                AssertCut(solid, GeoPoint.Origin, GeoVector.ZAxis, height, volume(height));
+        }
+
+        [TestMethod]
+        // the angles of the second arc, the first one goes from 0 to 90 degrees
+        [DataRow(0.0, 90.0, true)]
+        [DataRow(360.0, 90.0, true)]
+        [DataRow(10.0, 90.0, false)]
+        [DataRow(180.0, 90.0, false)] // the lines meet in a point between the arcs
+        [DataRow(0.0, 80.0, false)]
+        [DataRow(10.0, 80.0, false)] // the same end
+        [DataRow(0.0, -270.0, false)] // the same start and end, but the other way round
+        [DataRow(90.0, -90.0, false)]
+        public void cylinder_or_cone_only_between_arcs_with_the_same_angles(double start, double sweep, bool simple)
+        {
+            Ellipse arc(double z, double radius, double a, double sw, bool reversedPlane)
+            {   // the plane with the reversed normal describes the same arc
+                Plane plane = new Plane(new GeoPoint(0, 0, z), GeoVector.XAxis, reversedPlane ? -GeoVector.YAxis : GeoVector.YAxis);
+                double sign = reversedPlane ? -1 : 1;
+                Ellipse res = Ellipse.Construct();
+                res.SetArcPlaneCenterRadiusAngles(plane, plane.Location, radius, sign * a * Math.PI / 180, sign * sw * Math.PI / 180);
+                return res;
+            }
+            foreach (double radius in new[] { 5.0, 3.0 })
+                foreach (bool reversedPlane in new[] { false, true })
+                {
+                    ISurface surface = Make3D.MakeRuledSurface(arc(0, 5, 0, 90, false), arc(2, radius, start, sweep, reversedPlane));
+                    Type expected = !simple ? typeof(RuledSurface) : radius == 5.0 ? typeof(CylindricalSurface) : typeof(ConicalSurface);
+                    Assert.AreEqual(expected, surface.GetType());
+                }
         }
 
         [TestMethod]

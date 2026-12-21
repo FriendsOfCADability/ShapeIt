@@ -3105,8 +3105,11 @@ namespace CADability.GeoObject
                 if (innerEdge == null) continue;
                 ICurve outerCurve = outerEdge.Curve3D.Clone();
                 ICurve innerCurve = innerEdge.Curve3D.Clone();
-                ISurface surface = Make3D.MakeRuledSurface(outerCurve, innerCurve);
                 if (innerEdge.Forward(innerEdge.PrimaryFace) != outerEdge.Forward(outerEdge.PrimaryFace)) innerCurve.Reverse();
+                // in the outline the two curves run in opposite directions, the surface needs them in the same direction
+                ICurve parallelToOuter = innerCurve.Clone();
+                parallelToOuter.Reverse();
+                ISurface surface = Make3D.MakeRuledSurface(outerCurve, parallelToOuter);
                 ICurve2D c1 = surface.GetProjectedCurve(outerCurve, 0.0);
                 ICurve2D c3 = surface.GetProjectedCurve(innerCurve, 0.0);
                 ICurve2D c2 = new Line2D(c1.EndPoint, c3.StartPoint);
