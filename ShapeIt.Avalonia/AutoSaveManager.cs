@@ -1,4 +1,5 @@
 using CADability;
+using CADability.UserInterface;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -54,6 +55,24 @@ internal sealed class AutoSaveManager
 
     /// <summary>Discarded and restored backups older than this are deleted on start.</summary>
     public static int KeepDays => Math.Max(1, Settings.GlobalSettings.GetIntValue("AutoSave.KeepDays", 7));
+
+    /// <summary>
+    /// Adds the group "AutoSave" with the interval and the keep days to the global settings, so they can be
+    /// edited on the settings page, unless it exists. The limits are not stored with the settings, so they are
+    /// set again on every start.
+    /// </summary>
+    public static void EnsureSetting()
+    {
+        if (!Settings.GlobalSettings.ContainsSetting("AutoSave"))
+        {
+            Settings autoSave = new Settings("Setting.AutoSave");
+            Settings.GlobalSettings.AddSetting("AutoSave", autoSave);
+            autoSave.AddSetting("Interval", new IntegerProperty("Setting.AutoSave.Interval", "Interval") { IntegerValue = 5 });
+            autoSave.AddSetting("KeepDays", new IntegerProperty("Setting.AutoSave.KeepDays", "KeepDays") { IntegerValue = 7 });
+        }
+        if (Settings.GlobalSettings.GetValue("AutoSave.Interval") is IntegerProperty interval) interval.SetMinMax(0, 1440, true);
+        if (Settings.GlobalSettings.GetValue("AutoSave.KeepDays") is IntegerProperty keepDays) keepDays.SetMinMax(1, 365, true);
+    }
 
     // ── Session handling ──────────────────────────────────────────────────
 

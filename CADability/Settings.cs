@@ -833,6 +833,9 @@ namespace CADability
 
                 INotifyModification nm = Value as INotifyModification;
                 if (nm != null) nm.DidModifyEvent += new DidModifyDelegate(OnDidModify);
+                // a setting added after the property page was shown (e.g. by the application at startup)
+                // would otherwise only appear after a restart
+                RefreshSubentries();
             }
             else if (Parts.Length == 2)
             {
@@ -869,6 +872,7 @@ namespace CADability
                             break;
                         }
                     }
+                    RefreshSubentries();
                 }
             }
             else

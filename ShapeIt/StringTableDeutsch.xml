@@ -466,6 +466,18 @@
     <label>Verzeichnis</label>
     <info>Ordner mit den eigenen Template-Dateien (*.json), die beim Start geladen werden. Leer: Dokumente\ShapeIt\Templates. Gleichnamige Templates ersetzen die mitgelieferten.</info>
   </data>
+  <data name="Setting.AutoSave">
+    <label>Automatisch sichern</label>
+    <info>Regelmäßige Sicherung des geöffneten Projekts in eine eigene Datei, die Originaldatei bleibt unverändert</info>
+  </data>
+  <data name="Setting.AutoSave.Interval">
+    <label>Intervall (Min.)</label>
+    <info>Abstand zwischen zwei Sicherungen in Minuten. 0 schaltet das automatische Sichern aus.</info>
+  </data>
+  <data name="Setting.AutoSave.KeepDays">
+    <label>Tage behalten</label>
+    <info>Verworfene Stände und Sicherungen nach einem Absturz werden nach so vielen Tagen gelöscht.</info>
+  </data>
   <data name="ToolbarButtonSize">
     <label>Schaltflächengröße</label>
     <info>Größe der Schaltflächen (Toolbars), 0 ist Standard</info>

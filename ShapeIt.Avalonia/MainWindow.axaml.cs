@@ -86,6 +86,7 @@ public partial class MainWindow : Window, ICommandHandler
         //     untouched). Subscribed before step 5, so the first project gets a session as well.
         //     A backup is only written while no action is running, otherwise temporary objects
         //     of the action would end up in the file.
+        AutoSaveManager.EnsureSetting(); // interval and keep days on the settings page
         autoSave = new AutoSaveManager(() => cadFrame.ActiveAction is SelectAction);
         cadFrame.ProjectClosedEvent += (project, _) => autoSave.OnProjectClosed(project);
         cadFrame.ProjectOpenedEvent += (project, _) => autoSave.OnProjectOpened(project);
