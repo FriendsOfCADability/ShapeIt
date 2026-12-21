@@ -129,6 +129,18 @@ namespace CADability.GeoObject
                 return new ProjectedCurve(curve, plane);
             }
 
+            public override ICurve2D Trim(double StartPos, double EndPos)
+            {   // the implementation of the base class returns the untrimmed curve
+                ProjectedCurve res = new ProjectedCurve(curve, plane); // clones the curve
+                res.curve.Trim(StartPos, EndPos);
+                return res;
+            }
+
+            public override ICurve2D[] Split(double Position)
+            {
+                return new ICurve2D[] { Trim(0.0, Position), Trim(Position, 1.0) };
+            }
+
             public override void Copy(ICurve2D toCopyFrom)
             {
                 ProjectedCurve pc = toCopyFrom as ProjectedCurve;

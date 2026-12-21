@@ -118,6 +118,7 @@ namespace CADability
                 double tmp = startParam;
                 startParam = endParam;
                 endParam = tmp;
+                InvalidateSecondaryData();
             }
             public override ICurve[] Split(double Position)
             {
@@ -134,6 +135,7 @@ namespace CADability
                 double p2 = startParam + (endParam - startParam) * EndPos;
                 startParam = p1;
                 endParam = p2;
+                InvalidateSecondaryData();
             }
             /// <summary>
             /// Overrides <see cref="CADability.GeoObject.IGeoObjectImpl.Modify (ModOp)"/>
@@ -489,8 +491,8 @@ namespace CADability
         }
 
         /// <summary>
-        /// The intersection with a plane in the special cases where it is known exactly: two lines or two circles parallel
-        /// to the plane, or two planar curves in planes parallel to each other and perpendicular to the plane (the intersection
+        /// The intersection with a plane in the special cases where it is known exactly: two lines or two circular
+        /// arcs with the same sweep angle parallel to the plane, or two planar curves in planes parallel to each other and perpendicular to the plane (the intersection
         /// is a curve of constant v). Null, if none of these cases applies.
         /// </summary>
         private IDualSurfaceCurve[] ExactPlaneIntersection(PlaneSurface pl, double umin, double umax, double vmin, double vmax)
@@ -526,7 +528,10 @@ namespace CADability
                 Ellipse e2 = secondCurve as Ellipse;
                 if (Precision.SameDirection(pl.Normal, e1.Plane.Normal, false) && Precision.SameDirection(pl.Normal, e2.Plane.Normal, false))
                 {
-                    if (e1.IsCircle && e2.IsCircle)
+                    // The intersection is a circular arc only if both arcs turn by the same angle. The start angles may differ.
+                    double sweep1 = e1.Plane.Normal * pl.Normal > 0 ? e1.SweepParameter : -e1.SweepParameter;
+                    double sweep2 = e2.Plane.Normal * pl.Normal > 0 ? e2.SweepParameter : -e2.SweepParameter;
+                    if (e1.IsCircle && e2.IsCircle && Math.Abs(sweep1 - sweep2) * Math.Max(e1.Radius, e2.Radius) < Precision.eps)
                     {
                         GeoPoint sp1, ep1, sp2, ep2, spm, epm;
                         sp1 = firstCurve.PointAt(umin);
@@ -544,7 +549,7 @@ namespace CADability
                             e3.SetArc3Points(pl.PointAt(ip1[0]), pl.PointAt(ipm[0]), pl.PointAt(ip2[0]), pl.Plane);
                             double v = Geometry.LinePar(sp1, ep1, pl.PointAt(ip1[0]));
                             DualSurfaceCurve dsc = new DualSurfaceCurve(e3, this, new Line2D(new GeoPoint2D(umin, v), new GeoPoint2D(umax, v)),
-                                pl, e3.GetProjectedCurve(pl.Plane));
+                                pl, pl.GetProjectedCurve(e3, 0.0)); // not pl.Plane: the uv system of pl may be scaled
                             return new IDualSurfaceCurve[] { dsc };
                         }
                     }
@@ -598,7 +603,7 @@ namespace CADability
                     if (v <= vmin + vtol || v >= vmax - vtol) return null; // plane outside or at the border: leave it to the general case
                     ICurve cv = FixedV(v, umin, umax);
                     DualSurfaceCurve dsc = new DualSurfaceCurve(cv, this, new Line2D(new GeoPoint2D(umin, v), new GeoPoint2D(umax, v)),
-                        pl, cv.GetProjectedCurve(pl.Plane));
+                        pl, pl.GetProjectedCurve(cv, 0.0)); // not pl.Plane: the uv system of pl may be scaled
                     return new IDualSurfaceCurve[] { dsc };
                 }
             }

@@ -106,6 +106,102 @@ namespace CADability.Tests
             Assert.AreEqual(QuarterCircleToRingVolume, outside[0].Volume(1e-4) + inside[0].Volume(1e-4), 1e-3);
         }
 
+        /// <summary>Cuts the solid with the plane through <paramref name="origin"/> + height * normal by means of a box. The faces of
+        /// the box are deliberately not square: their uv systems are scaled differently in u and v.</summary>
+        private static void AssertCut(Solid solid, GeoPoint origin, GeoVector normal, double height, double volumeBelow)
+        {
+            normal.ArbitraryNormals(out GeoVector dirx, out GeoVector diry);
+            dirx.Norm();
+            diry.Norm();
+            Solid box = Make3D.MakeBox(origin - 20 * dirx - 25 * diry - 5 * normal, 40 * dirx, 60 * diry, (5 + height) * normal);
+            double volumeAbove = solid.Volume(1e-4) - volumeBelow;
+            Solid[] above = Solid.Subtract((Solid)solid.Clone(), (Solid)box.Clone());
+            Solid[] below = Solid.Intersect((Solid)solid.Clone(), (Solid)box.Clone());
+            Assert.AreEqual(1, above.Length);
+            Assert.AreEqual(1, below.Length);
+            Assert.AreEqual(0, above[0].Shells[0].OpenEdgesExceptPoles.Length);
+            Assert.AreEqual(0, below[0].Shells[0].OpenEdgesExceptPoles.Length);
+            // compare both parts: the sum is also correct when the section face is wrong
+            Assert.AreEqual(volumeAbove, above[0].Volume(1e-4), 1e-4);
+            Assert.AreEqual(volumeBelow, below[0].Volume(1e-4), 1e-4);
+        }
+
+        /// <summary>A sector of a disk with its corner at (x, y, z), starting in x direction.</summary>
+        private static Path Sector(double x, double y, double z, double radius, double sweep)
+        {
+            Plane plane = new Plane(new GeoPoint(x, y, z), GeoVector.XAxis, GeoVector.YAxis);
+            Ellipse arc = Ellipse.Construct();
+            arc.SetArcPlaneCenterRadiusAngles(plane, plane.Location, radius, 0.0, sweep);
+            Path path = Path.Construct();
+            path.Set(new ICurve[] { Line.TwoPoints(plane.Location, arc.StartPoint), arc, Line.TwoPoints(arc.EndPoint, plane.Location) });
+            return path;
+        }
+
+        [TestMethod]
+        [DataRow(0.5)]
+        [DataRow(1.0)]
+        [DataRow(1.3)]
+        public void cut_parallel_to_the_profiles(double height)
+        {
+            // one of the ruled faces is a cone with a pole
+            Path[] paths = QuarterCircleAndRing();
+            Solid solid = Make3D.MakeRuledSolid(paths[0], paths[1], null);
+            double y = Math.Min(paths[0].StartPoint.y, paths[1].StartPoint.y);
+            // the section area a0 + a1*t + a2*t*t with t = height / 2 through the three areas given above
+            const double a0 = 45.461215, am = 31.828144, ae = 16.105956;
+            double a1 = 4 * am - 3 * a0 - ae, a2 = 2 * a0 + 2 * ae - 4 * am, t = height / 2;
+            AssertCut(solid, new GeoPoint(27, y, 3), GeoVector.YAxis, height, 2 * (a0 * t + a1 * t * t / 2 + a2 * t * t * t / 3));
+        }
+
+        [TestMethod]
+        [DataRow(0.5, 8.86845)]
+        [DataRow(1.0, 15.96976)]
+        [DataRow(1.3, 19.46400)]
+        public void cut_between_arcs_with_different_axes(double height, double volumeBelow)
+        {   // the section of the ruled face is a circular arc
+            Solid solid = Make3D.MakeRuledSolid(Sector(0, 0, 0, 5, Math.PI / 2), Sector(1, 0.5, 2, 3, Math.PI / 2), null);
+            AssertCut(solid, GeoPoint.Origin, GeoVector.ZAxis, height, volumeBelow);
+        }
+
+        [TestMethod]
+        [DataRow(0.5, 9.23350)]
+        [DataRow(1.0, 17.34996)]
+        [DataRow(1.3, 21.71543)]
+        public void cut_between_arcs_with_different_sweep_angles(double height, double volumeBelow)
+        {   // the section of the ruled face is close to a circular arc, but it is none
+            Solid solid = Make3D.MakeRuledSolid(Sector(0, 0, 0, 5, Math.PI / 2), Sector(0, 0, 2, 4, 0.45 * Math.PI), null);
+            AssertCut(solid, GeoPoint.Origin, GeoVector.ZAxis, height, volumeBelow);
+        }
+
+        [TestMethod]
+        public void cut_an_extruded_spline_with_a_scaled_plane()
+        {   // SurfaceOfLinearExtrusion with a plane perpendicular to the direction of the extrusion
+            BSpline spline = BSpline.Construct();
+            spline.ThroughPoints(new[] { new GeoPoint(5, 0, 0), new GeoPoint(4, 3, 0), new GeoPoint(2.5, 3.2, 0), new GeoPoint(0, 5, 0) }, 3, false);
+            ICurve curve = spline;
+            Face face = Face.MakeFace(new PlaneSurface(Plane.XYPlane),
+                new[] { Line.TwoPoints(GeoPoint.Origin, curve.StartPoint), curve, Line.TwoPoints(curve.EndPoint, GeoPoint.Origin) }.ToList());
+            Solid solid = (Solid)Make3D.Extrude(face, 2 * GeoVector.ZAxis, null);
+            Assert.IsTrue(solid.Shells[0].Faces.Any(f => f.Surface is SurfaceOfLinearExtrusion));
+            AssertCut(solid, GeoPoint.Origin, GeoVector.ZAxis, 0.7, solid.Volume(1e-4) * 0.35);
+            // a plane parallel to the direction of the extrusion: cut at x = 2.5, twice the area right of it
+            Solid box = Make3D.MakeBox(new GeoPoint(-5, -20, -10), 7.5 * GeoVector.XAxis, 60 * GeoVector.YAxis, 40 * GeoVector.ZAxis);
+            Solid[] left = Solid.Intersect((Solid)solid.Clone(), (Solid)box.Clone());
+            Solid[] right = Solid.Subtract((Solid)solid.Clone(), (Solid)box.Clone());
+            Assert.AreEqual(1, left.Length);
+            Assert.AreEqual(1, right.Length);
+            double area = 0.0; // of the part right of the plane, by the trapezoidal rule
+            double u = curve.GetPlaneIntersection(new Plane(new GeoPoint(2.5, 0, 0), GeoVector.YAxis, GeoVector.ZAxis)).Single();
+            const int n = 20000;
+            for (int i = 0; i < n; i++)
+            {
+                GeoPoint p = curve.PointAt(u * i / n), q = curve.PointAt(u * (i + 1) / n);
+                area += (p.x - q.x) * (p.y + q.y) / 2.0;
+            }
+            Assert.AreEqual(2 * area, right[0].Volume(1e-4), 1e-4);
+            Assert.AreEqual(solid.Volume(1e-4) - 2 * area, left[0].Volume(1e-4), 1e-4);
+        }
+
         [TestMethod]
         [DataRow(".cdb.json")]
         [DataRow(".stp")]

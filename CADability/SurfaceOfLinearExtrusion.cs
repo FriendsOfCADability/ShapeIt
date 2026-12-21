@@ -478,7 +478,7 @@ namespace CADability.GeoObject
                     {
                         ICurve c3d = FixedU(pos, vmin, vmax);
                         Line2D l2d = new Line2D(new GeoPoint2D(pos, vmin), new GeoPoint2D(pos, vmax));
-                        DualSurfaceCurve dsc = new DualSurfaceCurve(c3d, this, l2d, pl, c3d.GetProjectedCurve(pl.Plane));
+                        DualSurfaceCurve dsc = new DualSurfaceCurve(c3d, this, l2d, pl, pl.GetProjectedCurve(c3d, 0.0)); // not pl.Plane: the uv system of pl may be scaled
                         res.Add(dsc);
                     }
                 }
@@ -497,7 +497,8 @@ namespace CADability.GeoObject
                     }
                     double v = cp.Distance(pl.Plane.Location) / direction.Length;
                     Line2D l2d = new Line2D(new GeoPoint2D(curveStartParameter, v), new GeoPoint2D(curveEndParameter, v));
-                    DualSurfaceCurve dsc = new DualSurfaceCurve(basisCurve.CloneModified(ModOp.Translate(v * direction)), this, l2d, pl, basisCurve.GetProjectedCurve(pl.Plane));
+                    ICurve c3d = basisCurve.CloneModified(ModOp.Translate(v * direction));
+                    DualSurfaceCurve dsc = new DualSurfaceCurve(c3d, this, l2d, pl, pl.GetProjectedCurve(c3d, 0.0)); // not pl.Plane: the uv system of pl may be scaled
                     return new IDualSurfaceCurve[] { dsc };
                 }
             }
