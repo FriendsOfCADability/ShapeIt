@@ -1066,7 +1066,7 @@ namespace ShapeIt
                     feedback.Refresh();
                     return true;
                 };
-                multipleFaces.Add(GetFacesProperties(faces, vw));
+                multipleFaces.Add(GetFacesProperties(faces, vw, clickBeam));
                 if (faceRepresentatives.Count < 5)
                 {   // it takes too long when many faces are selected
                     foreach (Face face in faceRepresentatives)
@@ -1239,7 +1239,7 @@ namespace ShapeIt
             }
         }
 
-        private IPropertyEntry[] GetFacesProperties(List<Face> faces, IView vw)
+        private IPropertyEntry[] GetFacesProperties(List<Face> faces, IView vw, Axis clickBeam)
         {
             List<IPropertyEntry> res = new List<IPropertyEntry>();
             Shell facesShell = faces.First().Owner as Shell;
@@ -1257,8 +1257,72 @@ namespace ShapeIt
                 //    }
                 //    catch (Exception ex) { } // TODO: there should be no exceptions, but sometimes are: check!
                 //}
+                if (ParametricsRadiusAction.HaveCommonRadius(connectedFaces, out bool areFillets))
+                {
+                    res.Add(GetCommonRadiusMenu(facesShell, connectedFaces, areFillets, vw, clickBeam));
+                }
             }
             return res.ToArray();
+        }
+
+        /// <summary>
+        /// The menu to change the radius or diameter of several cylindrical faces at once,
+        /// see <see cref="ParametricsRadiusAction.HaveCommonRadius(IEnumerable{Face}, out bool)"/>
+        /// </summary>
+        private IPropertyEntry GetCommonRadiusMenu(Shell shell, HashSet<Face> cylinders, bool areFillets, IView vw, Axis clickBeam)
+        {
+            // the dimension arrow is displayed at the cylinder which has been clicked
+            Face touchedFace = cylinders.First();
+            GeoPoint touchingPoint = GeoPoint.Invalid;
+            if (clickBeam.Location.IsValid && !clickBeam.Direction.IsNullVector())
+            {
+                double minPos = double.MaxValue;
+                foreach (Face face in cylinders)
+                {
+                    foreach (GeoPoint2D ip in face.Surface.GetLineIntersection(clickBeam.Location, clickBeam.Direction))
+                    {
+                        GeoPoint2D uv = ip;
+                        if (!face.Contains(ref uv, true)) continue;
+                        GeoPoint p = face.Surface.PointAt(uv);
+                        double pos = Geometry.LinePar(clickBeam.Location, clickBeam.Direction, p);
+                        if (pos < minPos)
+                        {
+                            minPos = pos;
+                            touchedFace = face;
+                            touchingPoint = p;
+                        }
+                    }
+                }
+            }
+            if (!touchingPoint.IsValid) touchingPoint = touchedFace.Surface.PointAt(touchedFace.Area.GetSomeInnerPoint());
+            Face[] arrowFaces = Shell.ConnectedSameGeometryFaces(new Face[] { touchedFace }).ToArray();
+
+            HashSet<Face> toModify = cylinders;
+            if (areFillets)
+            {   // like with a single fillet: the connected fillets must also change their radius
+                toModify = new HashSet<Face>();
+                foreach (Face face in cylinders) CollectConnectedFillets(face, toModify);
+            }
+            Face[] facesToModify = toModify.ToArray();
+
+            DirectMenuEntry changeRadius = new DirectMenuEntry(areFillets ? "MenuId.MultipleFaces.FilletRadius" : "MenuId.MultipleFaces.Diameter");
+            changeRadius.ExecuteMenu = (frame) =>
+            {
+                frame.SetAction(new ParametricsRadiusAction(facesToModify, cadFrame, areFillets, touchingPoint, arrowFaces));
+                return true;
+            };
+            changeRadius.IsSelected = (selected, frame) =>
+            {
+                feedback.Clear();
+                if (selected)
+                {
+                    feedback.ShadowFaces.AddRange(facesToModify);
+                    feedback.Arrows.AddRange(FeedbackArrow.MakeLengthArrow(shell, arrowFaces.First(), arrowFaces.Last(), null, GeoVector.NullVector, touchingPoint, vw, FeedbackArrow.ArrowFlags.firstRed | FeedbackArrow.ArrowFlags.secondRed));
+                }
+                feedback.Refresh();
+                return true;
+            };
+            return changeRadius;
         }
         private IPropertyEntry[] GetSolidsProperties(List<Solid> solids, IView vw)
         {

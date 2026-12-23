@@ -430,6 +430,14 @@
     <label>{0} Flächen</label>
     <info>Aktionen für mehrere Flächen</info>
   </data>
+  <data name="MenuId.MultipleFaces.Diameter">
+    <label>Gemeinsamer Durchmesser</label>
+    <info>Durchmesser aller markierten zylindrischen Flächen gleichzeitig ändern</info>
+  </data>
+  <data name="MenuId.MultipleFaces.FilletRadius">
+    <label>Gemeinsamer Verrundungsradius</label>
+    <info>Radius aller markierten Verrundungen gleichzeitig ändern</info>
+  </data>
   <data name="MultipleSolids.Properties">
     <label>{0} Körper</label>
     <info>Aktionen für mehrere Körper</info>

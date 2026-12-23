@@ -430,6 +430,14 @@
 		<label>{0} faces</label>
 		<info>Actions for multiple faces.</info>
 	</data>
+	<data name="MenuId.MultipleFaces.Diameter">
+		<label>Common diameter</label>
+		<info>Change the diameter of all selected cylindrical faces at once</info>
+	</data>
+	<data name="MenuId.MultipleFaces.FilletRadius">
+		<label>Common fillet radius</label>
+		<info>Change the radius of all selected fillets at once</info>
+	</data>
 	<data name="MultipleSolids.Properties">
 		<label>{0} solids</label>
 		<info>Actions for multiple solids.</info>

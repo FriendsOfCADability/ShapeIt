@@ -179,19 +179,20 @@ namespace CADability
         /// <para>When it is tangential in the other direction (e.g. a cylinder followed by a torus segment, in a pipe or at multiple rounded edges) 
         /// these tangential faces also change their radius and move to the same axis as their predecessor.</para>
         /// </summary>
-        /// <param name="toModify">a face from the original shell</param>
+        /// <param name="toModify">faces from the original shell, not necessarily connected. All of them get the same new radius</param>
         /// <param name="newRadius">the new radius of the surface</param>
         public bool ModifyRadius(IEnumerable<Face> toModify, double newRadius)
         {
             if (newRadius <= 0.0) return false;
-            HashSet<Face> sameSurfaceFaces = new HashSet<Face>();
-            HashSet<Edge> sameSurfaceEdges = new HashSet<Edge>();
             HashSet<Face> toModifySet = new HashSet<Face>(toModify);
-            HashSet<Face> alreadyModified = new HashSet<Face>();
+            HashSet<Face> alreadyModified = new HashSet<Face>(); // faces of the cloned shell
             foreach (Face tm in toModifySet)
             {
-                if (alreadyModified.Contains(tm)) continue;
                 if (!faceDict.TryGetValue(tm, out Face faceToModify)) return false; // must be a face from the original shell
+                if (alreadyModified.Contains(faceToModify)) continue;
+                // the faces may belong to several unconnected cylinders: each group of faces with the same surface is handled separately
+                HashSet<Face> sameSurfaceFaces = new HashSet<Face>();
+                HashSet<Edge> sameSurfaceEdges = new HashSet<Edge>();
                 CollectSameSurfaceFaces(faceToModify, sameSurfaceFaces, sameSurfaceEdges);
                 if (sameSurfaceFaces.Count >= 1)
                 {
