@@ -438,6 +438,22 @@
 		<label>Common fillet radius</label>
 		<info>Change the radius of all selected fillets at once</info>
 	</data>
+	<data name="MenuId.SimilarFaces">
+		<label>Select similar faces</label>
+		<info>Add cylindrical faces with the same radius to the selection</info>
+	</data>
+	<data name="MenuId.SimilarFaces.RadiusDirectionLength">
+		<label>Same radius, direction and length ({0})</label>
+		<info>Add cylindrical faces with the same radius, parallel axis and same length to the selection</info>
+	</data>
+	<data name="MenuId.SimilarFaces.RadiusDirection">
+		<label>Same radius and direction ({0})</label>
+		<info>Add cylindrical faces with the same radius and parallel axis to the selection</info>
+	</data>
+	<data name="MenuId.SimilarFaces.Radius">
+		<label>Same radius ({0})</label>
+		<info>Add all cylindrical faces with the same radius to the selection</info>
+	</data>
 	<data name="MultipleSolids.Properties">
 		<label>{0} solids</label>
 		<info>Actions for multiple solids.</info>

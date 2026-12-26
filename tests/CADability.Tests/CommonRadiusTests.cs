@@ -111,5 +111,43 @@ namespace CADability.Tests
             double expected = 50000 - (4 - Math.PI) * 49 * 10;
             Assert.AreEqual(expected, Solid.MakeSolid(result).Volume(0.001), 1e-3 * expected);
         }
+
+        private static Face CylinderAt(Shell shell, double x, double y) => Cylinders(shell).First(f =>
+        {
+            Axis axis = ((ICylinder)f.Surface).Axis;
+            return Precision.SameDirection(axis.Direction, GeoVector.ZAxis, false) && Math.Abs(axis.Location.x - x) < 1e-6 && Math.Abs(axis.Location.y - y) < 1e-6;
+        });
+
+        [TestMethod]
+        public void SimilarCylindersAreFoundInLevels()
+        {
+            // two through holes with radius 3 besides the one to start with, one with a different radius, a blind hole, a horizontal hole and a boss
+            Solid solid = PlateWithHoles((10, 10, 3), (30, 10, 3), (50, 10, 3), (70, 10, 4));
+            solid = Make3D.Difference(solid, Cylinder(10, 40, 3, 5, 20)).Single();
+            solid = Make3D.Difference(solid, Make3D.MakeCylinder(new GeoPoint(80, 40, 5), 3 * GeoVector.YAxis, 40 * GeoVector.XAxis)).Single();
+            solid = Make3D.Union(solid, Cylinder(50, 40, 3, 5, 20));
+            Shell shell = solid.Shells[0];
+            List<SimilarCylinders.Level> levels = SimilarCylinders.Find(CylinderAt(shell, 10, 10));
+            CollectionAssert.AreEqual(new[] { SimilarCylinders.Criterion.RadiusDirectionLength, SimilarCylinders.Criterion.RadiusDirection, SimilarCylinders.Criterion.Radius },
+                levels.Select(l => l.Criterion).ToArray());
+            CollectionAssert.AreEqual(new[] { 2, 3, 4 }, levels.Select(l => l.Count).ToArray());
+            HashSet<Face> start = Shell.ConnectedSameGeometryFaces(new Face[] { CylinderAt(shell, 10, 10) });
+            foreach (SimilarCylinders.Level level in levels)
+            {
+                Assert.IsFalse(level.Faces.Any(start.Contains), "the start face is not similar to itself");
+                Assert.IsTrue(ParametricsRadiusAction.HaveCommonRadius(level.Faces.Concat(start), out _), "can be modified together");
+            }
+        }
+
+        [TestMethod]
+        public void LevelsWithoutAdditionalFacesAreOmitted()
+        {
+            Shell shell = PlateWithHoles((20, 25, 5), (50, 25, 5), (80, 25, 6)).Shells[0];
+            List<SimilarCylinders.Level> levels = SimilarCylinders.Find(CylinderAt(shell, 20, 25));
+            Assert.AreEqual(1, levels.Count);
+            Assert.AreEqual(1, levels[0].Count);
+            Assert.AreEqual(SimilarCylinders.Criterion.RadiusDirectionLength, levels[0].Criterion);
+            Assert.AreEqual(0, SimilarCylinders.Find(CylinderAt(shell, 80, 25)).Count);
+        }
     }
 }

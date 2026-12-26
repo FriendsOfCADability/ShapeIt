@@ -3734,6 +3734,8 @@ namespace ShapeIt
                     };
                     if (axis != null) res.Add(mh);
                 }
+                IPropertyEntry? similarFaces = GetSimilarFacesMenu(face, vw);
+                if (similarFaces != null) res.Add(similarFaces);
             }
             if (face.Surface is PlaneSurface pls)
             {
@@ -3879,6 +3881,53 @@ namespace ShapeIt
             }
             return res;
         }
+        /// <summary>
+        /// A group of menus, which add the cylindrical faces similar to <paramref name="face"/> to the current selection, one menu for each level of
+        /// similarity, see <see cref="SimilarCylinders"/>. Returns null, if there are no similar faces.
+        /// </summary>
+        private IPropertyEntry? GetSimilarFacesMenu(Face face, IView vw)
+        {
+            List<SimilarCylinders.Level> levels = SimilarCylinders.Find(face);
+            if (levels.Count == 0) return null;
+            Face[] thisCylinder = Shell.ConnectedSameGeometryFaces(new Face[] { face }).ToArray();
+            PickArea? pickArea = lastPickArea; // where the face was clicked, the menus of the single faces need it
+
+            // the faces which would be added are displayed in a different way than the face we start with
+            Func<bool, IFrame, bool> preview(SimilarCylinders.Level level) => (selected, frame) =>
+            {
+                feedback.Clear();
+                if (selected)
+                {
+                    feedback.ShadowFaces.AddRange(thisCylinder);
+                    feedback.FrontFaces.AddRange(level.Faces);
+                }
+                feedback.Refresh();
+                return true;
+            };
+
+            SelectEntry similar = new SelectEntry("MenuId.SimilarFaces", true);
+            similar.IsSelected = preview(levels[levels.Count - 1]); // all faces in question
+            foreach (SimilarCylinders.Level level in levels)
+            {
+                string resourceId = "MenuId.SimilarFaces." + level.Criterion.ToString();
+                DirectMenuEntry select = new DirectMenuEntry(resourceId);
+                select.Label = StringTable.GetFormattedString(resourceId, level.Count);
+                select.IsSelected = preview(level);
+                select.ExecuteMenu = (frame) =>
+                {   // keep the current selection and add the similar faces
+                    GeoObjectList newSelection = new GeoObjectList(currentlySelected);
+                    foreach (Face fc in level.Faces)
+                    {
+                        if (!currentlySelected.Contains(fc)) newSelection.Add(fc);
+                    }
+                    ComposeModellingEntries(newSelection, vw, pickArea);
+                    return true;
+                };
+                similar.Add(select);
+            }
+            return similar;
+        }
+
         private void CollectConnectedFillets(Face face, HashSet<Face> connectedFillets)
         {
             if (!connectedFillets.Contains(face))

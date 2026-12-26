@@ -438,6 +438,22 @@
     <label>Gemeinsamer Verrundungsradius</label>
     <info>Radius aller markierten Verrundungen gleichzeitig ändern</info>
   </data>
+  <data name="MenuId.SimilarFaces">
+    <label>Ähnliche Flächen markieren</label>
+    <info>Zylindrische Flächen mit gleichem Radius zusätzlich markieren</info>
+  </data>
+  <data name="MenuId.SimilarFaces.RadiusDirectionLength">
+    <label>Gleicher Radius, Richtung und Länge ({0})</label>
+    <info>Zylindrische Flächen mit gleichem Radius, paralleler Achse und gleicher Länge zusätzlich markieren</info>
+  </data>
+  <data name="MenuId.SimilarFaces.RadiusDirection">
+    <label>Gleicher Radius und Richtung ({0})</label>
+    <info>Zylindrische Flächen mit gleichem Radius und paralleler Achse zusätzlich markieren</info>
+  </data>
+  <data name="MenuId.SimilarFaces.Radius">
+    <label>Gleicher Radius ({0})</label>
+    <info>Alle zylindrischen Flächen mit gleichem Radius zusätzlich markieren</info>
+  </data>
   <data name="MultipleSolids.Properties">
     <label>{0} Körper</label>
     <info>Aktionen für mehrere Körper</info>
