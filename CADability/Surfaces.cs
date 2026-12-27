@@ -1529,9 +1529,49 @@ namespace CADability.GeoObject
                         return res;
                     }
                 }
+                else if (tangentialSurfaces.Count == 2 && tangentialSurfaces[0] is CylindricalSurface cyl0 && tangentialSurfaces[1] is CylindricalSurface cyl1)
+                {   // a cylinder tangential to two parallel cylinders, e.g. a big arc between two fillets: the radius is kept, the axis is moved
+                    if (cyl.IsRealCylinder && cyl0.IsRealCylinder && cyl1.IsRealCylinder &&
+                        Precision.SameDirection(cyl.Axis, cyl0.Axis, false) && Precision.SameDirection(cyl.Axis, cyl1.Axis, false))
+                    {
+                        Plane pln = new Plane(cyl.Location, cyl.Axis); // the axis of cyl is the origin
+                        GeoPoint2D[] centers = Geometry.IntersectCC(pln.Project(cyl0.Location), TangentialAxisDistance(cyl, cyl0),
+                            pln.Project(cyl1.Location), TangentialAxisDistance(cyl, cyl1));
+                        if (centers.Length > 0)
+                        {
+                            GeoPoint2D center = centers.OrderBy(c => c | GeoPoint2D.Origin).First();
+                            return cyl.GetModified(ModOp.Translate(pln.ToGlobal(center) - cyl.Location));
+                        }
+                    }
+                }
             }
 
             return null;
+        }
+        /// <summary>
+        /// The distance of the axes of two parallel cylinders which touch each other with the same normal direction, as it is required
+        /// for a tangential edge: with the same orientation one cylinder is inside the other, otherwise they are side by side.
+        /// </summary>
+        private static double TangentialAxisDistance(CylindricalSurface cyl1, CylindricalSurface cyl2)
+        {
+            return cyl1.OutwardOriented == cyl2.OutwardOriented ? Math.Abs(cyl1.RadiusX - cyl2.RadiusX) : cyl1.RadiusX + cyl2.RadiusX;
+        }
+        /// <summary>
+        /// Returns the line where the two parallel cylinders touch each other, or null if the surfaces are not of this kind.
+        /// </summary>
+        /// <param name="surface1">first surface</param>
+        /// <param name="surface2">second surface, tangential to the first surface</param>
+        /// <param name="approx">a line close to the result, defines the extent and the direction of the result</param>
+        internal static ICurve TangentialLine(ISurface surface1, ISurface surface2, ICurve approx)
+        {
+            if (!(approx is Line line) || !(surface1 is CylindricalSurface cyl1) || !(surface2 is CylindricalSurface cyl2)) return null;
+            if (!cyl1.IsRealCylinder || !cyl2.IsRealCylinder || !Precision.SameDirection(cyl1.Axis, cyl2.Axis, false)) return null;
+            if (cyl1.RadiusX < cyl2.RadiusX) (cyl1, cyl2) = (cyl2, cyl1); // seen from the bigger cylinder, the contact is always on the side of the smaller one
+            GeoPoint axisPoint = Geometry.DropPL(cyl2.Location, cyl1.Location, cyl1.Axis);
+            GeoVector toSmaller = cyl2.Location - axisPoint;
+            if (Precision.IsNullVector(toSmaller)) return null;
+            GeoPoint contact = axisPoint + cyl1.RadiusX * toSmaller.Normalized;
+            return Line.TwoPoints(Geometry.DropPL(line.StartPoint, contact, cyl1.Axis), Geometry.DropPL(line.EndPoint, contact, cyl1.Axis));
         }
         /// <summary>
         /// Find intersection curves of two cylinders. Result may be 0, 1 or 2 curves. Infinite lines (parallel or tangential cylinders) are returned as finite Lines.

@@ -5263,6 +5263,37 @@ namespace CADability.GeoObject
             }
         }
         /// <summary>
+        /// Calls <see cref="CombineConnectedFaces()"/>, if this has not been done yet, and keeps the provided sets of faces valid:
+        /// a face which has been merged into another face, and is no longer part of this shell, is replaced by that other face.
+        /// To be called before a <see cref="Parametric"/> is used with faces, which have been collected from this shell, because
+        /// the constructor of <see cref="Parametric"/> also combines the faces.
+        /// </summary>
+        /// <param name="faceSets">sets of faces of this shell, will be modified</param>
+        public void CombineConnectedFacesAndUpdate(params HashSet<Face>[] faceSets)
+        {
+            if (State.HasFlag(ShellFlags.FacesCombined)) return;
+            // when the faces are combined, the removed faces are disconnected, so we have to find the candidates before
+            Dictionary<Face, HashSet<Face>> sameSurface = new Dictionary<Face, HashSet<Face>>();
+            foreach (HashSet<Face> faceSet in faceSets)
+            {
+                foreach (Face face in faceSet)
+                {
+                    if (!sameSurface.ContainsKey(face)) sameSurface[face] = ConnectedSameGeometryFaces(new Face[] { face });
+                }
+            }
+            CombineConnectedFaces();
+            HashSet<Face> remaining = new HashSet<Face>(faces);
+            foreach (HashSet<Face> faceSet in faceSets)
+            {
+                foreach (Face face in faceSet.ToArray())
+                {
+                    if (remaining.Contains(face)) continue;
+                    faceSet.Remove(face);
+                    faceSet.UnionWith(sameSurface[face].Where(f => remaining.Contains(f)));
+                }
+            }
+        }
+        /// <summary>
         /// Adjacent faces that share a common surface are replaced by a single face
         /// </summary>
         /// <returns>Number of faces that have been combined</returns>

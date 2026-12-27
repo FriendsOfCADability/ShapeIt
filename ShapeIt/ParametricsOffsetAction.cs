@@ -36,9 +36,13 @@ namespace ShapeIt
             this.forwardFaces = frontSide;
             this.backwardFaces = backSide;
             this.frame = frame;
-            this.touchedFace = touchedFace;
             this.touchingPoint = touchingPoint;
             shell = frontSide.First().Owner as Shell;
+            // The constructor of Parametric combines connected faces with the same surface, which would remove some of our faces from the shell.
+            // We do it here, before the action works with the faces, and replace the faces which have been merged.
+            HashSet<Face> touched = new HashSet<Face>() { touchedFace };
+            shell.CombineConnectedFacesAndUpdate(frontSide, backSide, touched);
+            this.touchedFace = touchedFace = touched.First();
             distance = gauge = thickness;
             direction = touchedFace.Surface.GetNormal(touchedFace.Surface.PositionOf(touchingPoint)).Normalized;
             feedback = new Feedback();

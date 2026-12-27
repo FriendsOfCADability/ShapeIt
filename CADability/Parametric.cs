@@ -815,6 +815,11 @@ namespace CADability
                         if (!verticesToRecalculate.ContainsKey(vtx)) verticesToRecalculate[vtx] = modified.PointAt(toModify.Surface.PositionOf(vtx.Position));
                     }
                     toModify.Surface = modified;
+                    foreach (Edge edge in constrainedEdges)
+                    {   // the tangential edges have been moved together with the other face, but they also change their position on the other face
+                        ICurve tangentialLine = Surfaces.TangentialLine(modified, edge.OtherFace(toModify).Surface, tangentialEdgesModified[edge]);
+                        if (tangentialLine != null) tangentialEdgesModified[edge] = tangentialLine;
+                    }
                     affectedObjects.Add(toModify);
                     edgesToRecalculate.UnionWith(toModify.AllEdges);
                 }
