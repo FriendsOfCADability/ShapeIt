@@ -11,13 +11,15 @@ namespace ShapeIt
 {
     /// <summary>
     /// Modifies a band in a planar path: either its width, see <see cref="ParametricPath.ModifyBandWidth"/>, or its length or the angle of a bend at the
-    /// selected position, see <see cref="ParametricPath.ModifyTelescope"/>.
+    /// selected position, see <see cref="ParametricPath.ModifyTelescope"/>. Also modifies the angle between two lines, see <see cref="ParametricPath.ModifyLineAngle"/>.
     /// </summary>
     internal class PathBandAction : ConstructAction
     {
         private readonly Path path; // the path in the model, which will be modified
         private readonly ParametricPath parametricPath; // for the original geometry of the path
         private readonly bool isAngle;
+        private readonly string titleId;
+        private readonly bool hasMode; // the user can specify, which side moves
         private readonly Func<double, DistanceMode, Path?> modify;
         private readonly Action<Feedback, ParametricPath, DistanceMode, IView> addFeedback;
         private double value; // length or angle in radians
@@ -26,8 +28,10 @@ namespace ShapeIt
         private readonly Feedback feedback;
 
         private PathBandAction(Path path, ParametricPath parametricPath, double value, bool isAngle, DistanceMode mode,
-            Func<double, DistanceMode, Path?> modify, Action<Feedback, ParametricPath, DistanceMode, IView> addFeedback)
+            Func<double, DistanceMode, Path?> modify, Action<Feedback, ParametricPath, DistanceMode, IView> addFeedback, string titleId = "Constr.Path.Band", bool hasMode = true)
         {
+            this.titleId = titleId;
+            this.hasMode = hasMode;
             this.path = path;
             this.parametricPath = parametricPath;
             this.value = value;
@@ -61,18 +65,29 @@ namespace ShapeIt
                 (feedback, toShow, mode, vw) => PathFeedback.AddTelescope(feedback, toShow, telescope, mode, vw));
         }
 
+        /// <summary>Rotates a line around the corner or the center of the rounding, which connects it with the adjacent line</summary>
+        /// <param name="path">The path in the model</param>
+        /// <param name="parametricPath">Created from this path</param>
+        /// <param name="angle">The angle in <paramref name="parametricPath"/></param>
+        public static PathBandAction LineAngle(Path path, ParametricPath parametricPath, ParametricPath.LineAngle angle)
+        {
+            return new PathBandAction(path, parametricPath, angle.Value, true, DistanceMode.MoveSecond,
+                (value, mode) => parametricPath.ModifyLineAngle(angle, value),
+                (feedback, toShow, mode, vw) => PathFeedback.AddLineAngle(feedback, toShow, angle, vw), "Constr.Path.LineAngle", false);
+        }
+
         public override string GetID()
         {
-            return "Constr.Path.Band";
+            return titleId;
         }
 
         public override void OnSetAction()
         {
-            base.TitleId = "Constr.Path.Band";
+            base.TitleId = titleId;
             InputObject valueInput;
             if (isAngle)
             {
-                AngleInput angleInput = new AngleInput("Path.Band.Angle");
+                AngleInput angleInput = new AngleInput(hasMode ? "Path.Band.Angle" : "Path.LineAngle");
                 angleInput.GetAngleEvent += () => new Angle(value);
                 angleInput.SetAngleEvent += (Angle angle) => { value = angle; return Refresh(); };
                 valueInput = angleInput;
@@ -89,7 +104,8 @@ namespace ShapeIt
             modeInput.Optional = true;
             modeInput.SetChoiceEvent += (int val) => { mode = (DistanceMode)val; Refresh(); };
 
-            SetInput(valueInput, modeInput);
+            if (hasMode) SetInput(valueInput, modeInput);
+            else SetInput(valueInput);
             base.OnSetAction();
             feedback.Attach(CurrentMouseView);
             ShowFeedback(parametricPath);

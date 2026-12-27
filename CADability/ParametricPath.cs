@@ -891,6 +891,133 @@ namespace CADability
         }
         #endregion
 
+        #region angles
+        /// <summary>
+        /// The angle between two lines, which are connected by a corner or by a rounding, see <see cref="GetLineAngle(int, GeoPoint)"/>
+        /// </summary>
+        public class LineAngle
+        {
+            /// <summary>The line, which is rotated. Contains more than one curve, if the line is divided</summary>
+            public int[] Line { get; internal set; }
+            /// <summary>true: the pivot is at the end of the line, false: at its start</summary>
+            public bool AtEnd { get; internal set; }
+            /// <summary>The other line, which is not modified</summary>
+            public int Reference { get; internal set; }
+            /// <summary>The rounding or cove between the two lines, empty if they meet in a corner</summary>
+            public int[] Arc { get; internal set; }
+            /// <summary>The common vertex of the two lines or the center of the arc</summary>
+            public GeoPoint Pivot { get; internal set; }
+            /// <summary>Directions of the two lines, pointing away from the pivot</summary>
+            public GeoVector LineDirection { get; internal set; }
+            /// <inheritdoc cref="LineDirection"/>
+            public GeoVector ReferenceDirection { get; internal set; }
+            /// <summary>The angle between the two directions in radians</summary>
+            public double Value { get; internal set; }
+            internal double Side; // 1.0: the angle is counterclockwise from the reference to the line, -1.0: clockwise
+        }
+
+        /// <summary>
+        /// The angle between a line and the adjacent line at the end, which is closer to the provided point. If there is no line at this end, the other end is used.
+        /// </summary>
+        /// <param name="index">Index of the line</param>
+        /// <param name="point">Selects the end</param>
+        /// <returns>The angle or null, if the curve is not a line or there is no adjacent line</returns>
+        public LineAngle GetLineAngle(int index, GeoPoint point)
+        {
+            if (isArc[index]) return null;
+            List<int> segment = GetSegment(index);
+            bool atEnd = point.IsValid && (path.Curve(segment[segment.Count - 1]).EndPoint | point) < (path.Curve(segment[0]).StartPoint | point);
+            return GetLineAngle(index, atEnd) ?? GetLineAngle(index, !atEnd);
+        }
+
+        /// <summary>
+        /// The angle between a line and the adjacent line at the specified end
+        /// </summary>
+        public LineAngle GetLineAngle(int index, bool atEnd)
+        {
+            if (isArc[index]) return null;
+            List<int> segment = GetSegment(index), arcs = new List<int>();
+            bool TryGetFollowing(List<int> curves, out int following)
+            {
+                int last = atEnd ? curves[curves.Count - 1] : curves[0];
+                following = atEnd ? Next(last) : Previous(last);
+                return (closed || last != (atEnd ? count - 1 : 0)) && !segment.Contains(following);
+            }
+            if (!TryGetFollowing(segment, out int reference)) return null;
+            GeoPoint2D pivot = atEnd ? endPoint[segment[segment.Count - 1]] : startPoint[segment[0]];
+            if (isArc[reference])
+            {
+                if (joints[atEnd ? segment[segment.Count - 1] : reference] == Joint.Connected) return null; // not a rounding
+                pivot = Center(original, reference);
+                arcs = GetSegment(reference);
+                if (!TryGetFollowing(arcs, out reference) || isArc[reference]) return null;
+            }
+            double sign = atEnd ? 1.0 : -1.0;
+            GeoVector2D lineDirection = -sign * Direction(original, segment[0]), referenceDirection = sign * Direction(original, reference);
+            double cross = Cross(referenceDirection, lineDirection);
+            // parallel lines, connected by an arc: the angle increases, when the line is moved away from the reference
+            double side = Math.Abs(cross) > 1e-9 ? cross : Cross(referenceDirection, startPoint[segment[0]] - startPoint[reference]);
+            return new LineAngle
+            {
+                Line = segment.ToArray(),
+                AtEnd = atEnd,
+                Reference = reference,
+                Arc = arcs.ToArray(),
+                Pivot = ToGlobal(pivot),
+                LineDirection = plane.ToGlobal(lineDirection),
+                ReferenceDirection = plane.ToGlobal(referenceDirection),
+                Value = Math.Abs(Math.Atan2(cross, referenceDirection * lineDirection)),
+                Side = side < 0 ? -1.0 : 1.0
+            };
+        }
+
+        /// <summary>
+        /// Rotates a line around the common vertex with the adjacent line or around the center of the rounding between the two lines. All other lines stay
+        /// on their infinite lines, a rounding at the other end of the line keeps its radius. The angle at the other end also changes.
+        /// </summary>
+        /// <param name="angle">Created by this object, see <see cref="GetLineAngle(int, GeoPoint)"/></param>
+        /// <param name="value">The new angle in radians</param>
+        /// <returns>The modified path or null, if not possible</returns>
+        public Path ModifyLineAngle(LineAngle angle, double value)
+        {
+            if (!(value > 0 && value < 2 * Math.PI)) return null;
+            double delta = angle.Side * (value - angle.Value), sin = Math.Sin(delta), cos = Math.Cos(delta);
+            if (Math.Abs(delta) < 1e-12) return (Path)path.Clone();
+            GeoPoint2D pivot = Normalize(angle.Pivot);
+            GeoPoint2D Rotate(GeoPoint2D p)
+            {
+                GeoVector2D v = p - pivot;
+                return pivot + new GeoVector2D(cos * v.x - sin * v.y, sin * v.x + cos * v.y);
+            }
+            Dictionary<int, double> targets = new Dictionary<int, double>();
+            Dictionary<int, GeoPoint2D> fixedVertices = new Dictionary<int, GeoPoint2D>();
+            HashSet<int> line = new HashSet<int>(angle.Line);
+            foreach (int i in angle.Line)
+            {   // the line keeps its distance to the pivot
+                targets[3 * i] = original[3 * i] + delta;
+                GeoVector2D normal = new GeoVector2D(-Math.Sin(targets[3 * i]), Math.Cos(targets[3 * i]));
+                targets[3 * i + 1] = normal * (pivot - reference[i]) - SignedDistance(original, i, pivot);
+                // the vertices of a divided line and free ends are not defined by an intersection
+                if (closed ? line.Contains(Previous(i)) : i == 0 || line.Contains(i - 1)) fixedVertices[i] = Rotate(startPoint[i]);
+                if (!closed && i == count - 1) fixedVertices[count] = Rotate(endPoint[i]);
+            }
+            // the line is no longer perpendicular to or aligned with other lines
+            List<Condition> valid = conditions.Where(c => !c.Curves.Any(i => line.Contains(i)) || c.Curves.All(i => line.Contains(i)) || c.Curves.Any(i => isArc[i])).ToList();
+            HashSet<int> active = new HashSet<int>(line);
+            AddDependentArcs(active, valid.Where(c => !c.Curves.Any(i => angle.Arc.Contains(i))).ToList());
+            List<int> free = new List<int>();
+            foreach (int i in active.Where(i => isArc[i]).OrderBy(i => i))
+            {
+                free.Add(3 * i);
+                free.Add(3 * i + 1);
+                // between two parallel lines, which are no longer parallel, the arc would move far away, when its radius is fixed
+                if (HasDependentRadius(i)) free.Add(3 * i + 2);
+            }
+            double[] solution = Solve(targets, free, valid);
+            return solution == null ? null : MakePath(solution, fixedVertices);
+        }
+        #endregion
+
         #region vertices
         /// <summary>
         /// Moves a vertex to a new position. The tangential and perpendicular connections of the path are preserved, so other vertices may also move:

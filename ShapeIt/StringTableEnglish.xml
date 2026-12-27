@@ -776,4 +776,15 @@
 		<label>More corners</label>
 		<info>Click the path close to a corner to add or remove this corner</info>
 	</data>
+	<data name="MenuId.Path.LineAngle">
+		<label>Angle between the lines: {0}°</label>
+		<info>Rotate the line around the closest corner or around the center of the closest rounding</info>
+	</data>
+	<data name="Constr.Path.LineAngle">
+		<label>Angle between two lines</label>
+	</data>
+	<data name="Path.LineAngle">
+		<label>Angle</label>
+		<info>Angle between the two lines</info>
+	</data>
 </root>

@@ -876,4 +876,15 @@
 		<label>Weitere Ecken</label>
 		<info>Den Pfad in der Nähe einer Ecke anklicken, um sie hinzuzufügen oder wieder zu entfernen</info>
 	</data>
+	<data name="MenuId.Path.LineAngle">
+		<label>Winkel zwischen den Linien: {0}°</label>
+		<info>Die Linie um die nächstgelegene Ecke oder um den Mittelpunkt der nächstgelegenen Rundung drehen</info>
+	</data>
+	<data name="Constr.Path.LineAngle">
+		<label>Winkel zwischen zwei Linien</label>
+	</data>
+	<data name="Path.LineAngle">
+		<label>Winkel</label>
+		<info>Winkel zwischen den beiden Linien</info>
+	</data>
 </root>

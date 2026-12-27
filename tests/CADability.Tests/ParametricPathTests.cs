@@ -936,5 +936,95 @@ namespace CADability.Tests
             // the chord is longer than the diameter: the radius must change
             Assert.IsTrue(Radius(MoveVertex(segment, 0, 4, 0), 0) > 6);
         }
+
+        private static void AssertSameInfiniteLine(Path original, Path result, int line)
+        {
+            Line a = (Line)original.Curve(line), b = (Line)result.Curve(line);
+            Assert.IsTrue(Geometry.DistPL(b.StartPoint, a.StartPoint, a.EndPoint) < 1e-7 && Geometry.DistPL(b.EndPoint, a.StartPoint, a.EndPoint) < 1e-7, $"line {line} moved");
+        }
+
+        [TestMethod]
+        public void Modify_angle_at_corner()
+        {
+            Path rectangle = Rectangle(20, 10);
+            ParametricPath pp = ParametricPath.Create(rectangle);
+            double tan = Math.Tan(Math.PI / 18);
+            ParametricPath.LineAngle lower = pp.GetLineAngle(1, new GeoPoint(20, 2)), upper = pp.GetLineAngle(1, new GeoPoint(20, 8));
+            Assert.AreEqual(0, lower.Reference);
+            Assert.AreEqual(2, upper.Reference);
+            Assert.AreEqual(Math.PI / 2, lower.Value, 1e-9);
+            AssertVertices(pp.ModifyLineAngle(lower, 80 * Math.PI / 180), 0, 0, 20, 0, 20 - 10 * tan, 10, 0, 10);
+            AssertVertices(pp.ModifyLineAngle(upper, 80 * Math.PI / 180), 0, 0, 20 - 10 * tan, 0, 20, 10, 0, 10);
+            AssertVertices(pp.ModifyLineAngle(upper, 100 * Math.PI / 180), 0, 0, 20 + 10 * tan, 0, 20, 10, 0, 10);
+            Assert.IsNull(pp.ModifyLineAngle(lower, 10 * Math.PI / 180)); // the upper line would vanish
+            // the free end of an open path is rotated
+            Path angle = MakePath(MakeLine(0, 0, 10, 0), MakeLine(10, 0, 10, 5), MakeLine(10, 5, 10, 10));
+            ParametricPath open = ParametricPath.Create(angle);
+            Path rotated = open.ModifyLineAngle(open.GetLineAngle(2, new GeoPoint(10, 9)), Math.PI / 3);
+            AssertVertices(rotated, 0, 0, 10, 0, 10 - 5 * 0.5, 5 * Math.Sqrt(0.75), 5, 10 * Math.Sqrt(0.75));
+        }
+
+        [TestMethod]
+        public void Modify_angle_of_stem()
+        {
+            Path t = TShape();
+            ParametricPath pp = ParametricPath.Create(t);
+            Line stem = (Line)t.Curve(StemRight);
+            GeoPoint top = stem.StartPoint.y > stem.EndPoint.y ? stem.StartPoint : stem.EndPoint, bottom = stem.StartPoint.y > stem.EndPoint.y ? stem.EndPoint : stem.StartPoint;
+            ParametricPath.LineAngle atTop = pp.GetLineAngle(StemRight, top), atBottom = pp.GetLineAngle(StemRight, bottom);
+            Assert.AreEqual(BarBottomRight, atTop.Reference);
+            Assert.IsTrue((atTop.Pivot | top) < 1e-9);
+            Assert.AreEqual(Bottom, atBottom.Reference);
+            CollectionAssert.AreEqual(new[] { RoundRight }, atBottom.Arc);
+            Assert.IsTrue((atBottom.Pivot | Center(t, RoundRight)) < 1e-9);
+            foreach (ParametricPath.LineAngle angle in new[] { atTop, atBottom })
+            {
+                Assert.AreEqual(Math.PI / 2, angle.Value, 1e-9);
+                foreach (double degrees in new[] { 88.0, 92.0 })
+                {
+                    Path result = pp.ModifyLineAngle(angle, degrees * Math.PI / 180);
+                    Assert.IsNotNull(result);
+                    ParametricPath modified = ParametricPath.Create(result);
+                    Assert.AreEqual(degrees * Math.PI / 180, modified.GetLineAngle(StemRight, angle.AtEnd).Value, 1e-9);
+                    // the other lines stay in place, the rounding is still tangential and has the same radius
+                    for (int i = 0; i < t.CurveCount; i++) if (t.Curve(i) is Line && i != StemRight) AssertSameInfiniteLine(t, result, i);
+                    for (int i = 0; i < t.CurveCount; i++) if (t.Curve(i) is Ellipse) Assert.AreEqual(Radius(t, i), Radius(result, i), 1e-7);
+                    Assert.AreEqual(ParametricPath.Joint.Tangential, modified.GetJoint(RoundRight));
+                    Assert.AreEqual(ParametricPath.Joint.Tangential, modified.GetJoint((RoundRight + t.CurveCount - 1) % t.CurveCount));
+                    GeoPoint pivot = angle == atTop ? (angle.AtEnd ? result.Curve(StemRight).EndPoint : result.Curve(StemRight).StartPoint) : Center(result, RoundRight);
+                    Assert.IsTrue((pivot | angle.Pivot) < 1e-7, "the pivot moved");
+                }
+            }
+        }
+
+        [TestMethod]
+        public void Modify_angle_of_slots()
+        {
+            Path slot = Slot();
+            ParametricPath pp = ParametricPath.Create(slot);
+            for (int i = 0; i < 4; i++)
+            {
+                if (!(slot.Curve(i) is Line)) continue;
+                foreach (bool atEnd in new[] { false, true })
+                {
+                    ParametricPath.LineAngle angle = pp.GetLineAngle(i, atEnd);
+                    Path result = pp.ModifyLineAngle(angle, angle.Value + 0.05);
+                    Assert.IsNotNull(result);
+                    ParametricPath modified = ParametricPath.Create(result);
+                    for (int j = 0; j < 4; j++) Assert.AreEqual(ParametricPath.Joint.Tangential, modified.GetJoint(j));
+                    Assert.IsTrue((Center(result, angle.Arc[0]) | Center(slot, angle.Arc[0])) < 1e-7);
+                    AssertSameInfiniteLine(slot, result, angle.Reference);
+                }
+            }
+            // parallel lines
+            Path parallel = MakePath(MakeLine(0, 0, 20, 0), MakeArc(20, 5, 5, -90, 180), MakeLine(20, 10, 0, 10), MakeArc(0, 5, 5, 90, 180));
+            ParametricPath parallelPath = ParametricPath.Create(parallel);
+            ParametricPath.LineAngle opening = parallelPath.GetLineAngle(0, true);
+            Assert.AreEqual(0.0, opening.Value, 1e-9);
+            Path opened = parallelPath.ModifyLineAngle(opening, 0.1);
+            Assert.IsNotNull(opened);
+            Assert.AreEqual(5.0, Radius(opened, 1), 1e-7);
+            Assert.IsTrue(Radius(opened, 3) > 5.5);
+        }
     }
 }

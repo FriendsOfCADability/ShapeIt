@@ -2255,6 +2255,14 @@ namespace ShapeIt
                     current => current.GetTelescope(index, touchingPoint) is ParametricPath.Telescope currentTelescope ? PathBandAction.Telescope(path, current, currentTelescope) : null);
             }
 
+            ParametricPath.LineAngle lineAngle = parametricPath.GetLineAngle(index, touchingPoint);
+            if (lineAngle != null)
+            {
+                AddEntry("MenuId.Path.LineAngle", StringTable.GetFormattedString("MenuId.Path.LineAngle", Format(lineAngle.Value * 180 / Math.PI)),
+                    () => PathFeedback.AddLineAngle(feedback, parametricPath, lineAngle, vw),
+                    current => current.GetLineAngle(index, touchingPoint) is ParametricPath.LineAngle currentAngle ? PathBandAction.LineAngle(path, current, currentAngle) : null);
+            }
+
             foreach (ParametricPath.DistanceProposal proposal in parametricPath.GetDistanceProposals(index))
             {
                 // only the width of the whole band can reasonably be modified

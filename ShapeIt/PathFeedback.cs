@@ -95,6 +95,25 @@ namespace ShapeIt
             }
         }
 
+        /// <summary>
+        /// Shows the rotating line, the other line, the pivot and the dimension of the angle around the pivot
+        /// </summary>
+        /// <param name="toShow">The original or the modified path</param>
+        /// <param name="angle">The angle in the original path</param>
+        public static void AddLineAngle(Feedback feedback, ParametricPath toShow, ParametricPath.LineAngle angle, IView vw)
+        {
+            feedback.FrontFaces.AddRange(Curves(toShow, angle.Line));
+            feedback.BackFaces.AddRange(Curves(toShow, new[] { angle.Reference }));
+            feedback.FrontFaces.AddRange(Marks(toShow, new[] { angle.Pivot }, vw));
+            ParametricPath.LineAngle current = toShow.GetLineAngle(angle.Line[0], angle.AtEnd);
+            if (current == null || current.Value < 1e-6) return; // parallel lines: there is no arc for the dimension
+            GeoVector normal = current.ReferenceDirection ^ current.LineDirection;
+            if (Precision.IsNullVector(normal)) normal = toShow.Path.GetPlane().Normal; // 180°
+            double radius = current.Arc.Length > 0 ? ((Ellipse)toShow.Path.Curve(current.Arc[0])).MajorRadius : 15 * vw.Projection.DeviceToWorldFactor;
+            feedback.Arrows.AddRange(FeedbackArrow.MakePlanarAngleArrow(current.Pivot, current.Pivot + radius * current.ReferenceDirection.Normalized, normal, current.Value, vw,
+                FeedbackArrow.ArrowFlags.secondRed));
+        }
+
         /// <summary>Thick clones of some curves of the path</summary>
         public static GeoObjectList Curves(ParametricPath parametricPath, IEnumerable<int> indices)
         {
@@ -104,11 +123,15 @@ namespace ShapeIt
         /// <summary>Small circles around the corners, see <see cref="ParametricPath.GetCorners"/></summary>
         public static GeoObjectList CornerMarks(ParametricPath parametricPath, IEnumerable<int> corners, IView vw)
         {
+            return Marks(parametricPath, corners.Select(parametricPath.GetCornerPoint), vw);
+        }
+
+        private static GeoObjectList Marks(ParametricPath parametricPath, IEnumerable<GeoPoint> points, IView vw)
+        {
             Plane plane = parametricPath.Path.GetPlane();
-            return Helper.ThickCurvesFromCurves(corners.Select(i =>
+            return Helper.ThickCurvesFromCurves(points.Select(center =>
             {
                 Ellipse circle = Ellipse.Construct();
-                GeoPoint center = parametricPath.GetCornerPoint(i);
                 circle.SetCirclePlaneCenterRadius(new Plane(center, plane.DirectionX, plane.DirectionY), center, 8 * vw.Projection.DeviceToWorldFactor);
                 return (ICurve)circle;
             }));
