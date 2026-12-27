@@ -11,7 +11,7 @@ namespace ShapeIt
 {
     /// <summary>
     /// Dimension arrows and highlighted curves for the modification of a path, used by the menu entries and by the actions
-    /// <see cref="PathDistanceAction"/>, <see cref="PathRadiusAction"/> and <see cref="PathBandAction"/>
+    /// <see cref="PathDistanceAction"/>, <see cref="PathRadiusAction"/>, <see cref="PathBandAction"/> and <see cref="PathCornerAction"/>
     /// </summary>
     internal static class PathFeedback
     {
@@ -99,6 +99,25 @@ namespace ShapeIt
         public static GeoObjectList Curves(ParametricPath parametricPath, IEnumerable<int> indices)
         {
             return Helper.ThickCurvesFromCurves(indices.Select(i => parametricPath.Path.Curve(i)));
+        }
+
+        /// <summary>Small circles around the corners, see <see cref="ParametricPath.GetCorners"/></summary>
+        public static GeoObjectList CornerMarks(ParametricPath parametricPath, IEnumerable<int> corners, IView vw)
+        {
+            Plane plane = parametricPath.Path.GetPlane();
+            return Helper.ThickCurvesFromCurves(corners.Select(i =>
+            {
+                Ellipse circle = Ellipse.Construct();
+                GeoPoint center = parametricPath.GetCornerPoint(i);
+                circle.SetCirclePlaneCenterRadius(new Plane(center, plane.DirectionX, plane.DirectionY), center, 8 * vw.Projection.DeviceToWorldFactor);
+                return (ICurve)circle;
+            }));
+        }
+
+        /// <summary>The index of the curve, which is closest to the point in the plane of the path</summary>
+        public static int ClosestCurve(ParametricPath parametricPath, GeoPoint point)
+        {
+            return parametricPath.GetClosestCurve(new Axis(point, parametricPath.Path.GetPlane().Normal), out _);
         }
 
         /// <summary>

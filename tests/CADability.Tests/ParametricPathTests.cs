@@ -627,5 +627,314 @@ namespace CADability.Tests
             Assert.AreEqual(12, Radius(result, 0), 1e-9);
             Assert.AreEqual(6, Radius(result, 2), 1e-9);
         }
+
+        private static Path Rectangle(double width, double height) => MakePath(MakeLine(0, 0, width, 0), MakeLine(width, 0, width, height),
+            MakeLine(width, height, 0, height), MakeLine(0, height, 0, 0));
+
+        private static double Area(Path path)
+        {
+            CADability.Shapes.Border border = new CADability.Shapes.Border(path.GetProjectedCurve(Plane.XYPlane));
+            return Math.Abs(border.Area);
+        }
+
+        private static void AssertConnected(Path? path, int curveCount, bool tangentialArcs)
+        {
+            Assert.IsNotNull(path, "the modification failed");
+            Assert.AreEqual(curveCount, path.CurveCount);
+            for (int i = 0; i < path.CurveCount; i++)
+            {
+                if (i == path.CurveCount - 1 && !path.IsClosed) break;
+                ICurve next = path.Curve((i + 1) % path.CurveCount);
+                Assert.IsTrue((path.Curve(i).EndPoint | next.StartPoint) < 1e-9, $"gap after curve {i}");
+                if (tangentialArcs && (path.Curve(i) is Ellipse || next is Ellipse))
+                {
+                    Assert.AreEqual(1.0, path.Curve(i).EndDirection.Normalized * next.StartDirection.Normalized, 1e-9, $"not tangential after curve {i}");
+                }
+            }
+        }
+
+        [TestMethod]
+        public void Corners_of_the_examples()
+        {
+            ParametricPath t = ParametricPath.Create(TShape());
+            CollectionAssert.AreEquivalent(new[] { BarRight, CoveRight, Top, CoveLeft, BarLeft, BarBottomLeft, StemRight, BarBottomRight }, t.GetCorners());
+            Assert.AreEqual(0, ParametricPath.Create(Slot()).GetCorners().Length);
+            CollectionAssert.AreEquivalent(new[] { 8, 9, 22, 23 }, ParametricPath.Create(BandPath()).GetCorners());
+            Path rectangle = Rectangle(20, 10);
+            ParametricPath pp = ParametricPath.Create(rectangle);
+            Assert.AreEqual(0, pp.GetClosestCorner(0, new GeoPoint(15, 0)));
+            Assert.AreEqual(3, pp.GetClosestCorner(0, new GeoPoint(5, 0)));
+        }
+
+        [TestMethod]
+        public void Round_and_unround_rectangle()
+        {
+            foreach (Path rectangle in new[] { Rectangle(20, 10), (Path)Rectangle(20, 10).Clone() })
+            {
+                ParametricPath pp = ParametricPath.Create(rectangle);
+                Path single = pp.RoundCorners(new[] { 3 }, 2);
+                AssertConnected(single, 5, true);
+                Assert.AreEqual(200 - (4 - Math.PI), Area(single), 1e-9);
+                Path all = pp.RoundCorners(pp.GetCorners(), 2);
+                AssertConnected(all, 8, true);
+                Assert.AreEqual(200 - 4 * (4 - Math.PI), Area(all), 1e-9);
+                // both short sides vanish
+                Path slot = pp.RoundCorners(pp.GetCorners(), 5);
+                AssertConnected(slot, 6, true);
+                Assert.AreEqual(100 + 25 * Math.PI, Area(slot), 1e-9);
+                Assert.IsNull(pp.RoundCorners(pp.GetCorners(), 5.1));
+                // remove one or all roundings
+                ParametricPath rounded = ParametricPath.Create(all);
+                int arc = Enumerable.Range(0, 8).First(i => all.Curve(i) is Ellipse);
+                int[] toRemove = rounded.GetRemovableCurves(arc);
+                CollectionAssert.AreEqual(new[] { arc }, toRemove);
+                AssertConnected(rounded.RemoveCurves(toRemove), 7, true);
+                int[] same = rounded.GetSameRemovableCurves(arc, out int number);
+                Assert.AreEqual(4, number);
+                Path sharp = rounded.RemoveCurves(same);
+                AssertConnected(sharp, 4, true);
+                Assert.AreEqual(200, Area(sharp), 1e-9);
+                Assert.AreEqual(0, rounded.GetRemovableCurves((arc + 1) % 8).Length); // a side of the rectangle
+            }
+        }
+
+        [TestMethod]
+        public void Chamfer_and_unchamfer()
+        {
+            ParametricPath pp = ParametricPath.Create(Rectangle(20, 10));
+            Path all = pp.ChamferCorners(pp.GetCorners(), 2, 2);
+            AssertConnected(all, 8, false);
+            Assert.AreEqual(200 - 4 * 2, Area(all), 1e-9);
+            Path single = pp.ChamferCorners(new[] { 0 }, 3, 1);
+            AssertConnected(single, 5, false);
+            Assert.IsTrue((single.Curve(1).StartPoint | new GeoPoint(17, 0)) < 1e-9);
+            Assert.IsTrue((single.Curve(1).EndPoint | new GeoPoint(20, 1)) < 1e-9);
+            Assert.IsNull(pp.ChamferCorners(pp.GetCorners(), 6, 6));
+            // the chamfer is longer than the rest of the short side
+            ParametricPath longChamfer = ParametricPath.Create(ParametricPath.Create(Rectangle(20, 5)).ChamferCorners(new[] { 0 }, 3, 3));
+            CollectionAssert.AreEqual(new[] { 1 }, longChamfer.GetRemovableCurves(1));
+            foreach (int side in new[] { 0, 2, 3, 4 }) Assert.AreEqual(0, longChamfer.GetRemovableCurves(side).Length);
+            ParametricPath chamfered = ParametricPath.Create(all);
+            foreach (int side in new[] { 0, 2, 4, 6 }) Assert.AreEqual(0, chamfered.GetRemovableCurves(side).Length);
+            CollectionAssert.AreEqual(new[] { 1 }, chamfered.GetRemovableCurves(1));
+            int[] same = chamfered.GetSameRemovableCurves(1, out int number);
+            Assert.AreEqual(4, number);
+            Path sharp = chamfered.RemoveCurves(same);
+            AssertConnected(sharp, 4, false);
+            Assert.AreEqual(200, Area(sharp), 1e-9);
+        }
+
+        [TestMethod]
+        public void Round_corners_with_arcs()
+        {
+            // the T: concave corners and corners between the coves and the lines
+            Path t = TShape();
+            ParametricPath pp = ParametricPath.Create(t);
+            foreach (int corner in pp.GetCorners())
+            {
+                Path result = pp.RoundCorners(new[] { corner }, 0.7);
+                AssertConnected(result, 13, false);
+                Ellipse arc = (Ellipse)result.Curve(corner + 1);
+                Assert.AreEqual(0.7, arc.MajorRadius, 1e-9);
+                Assert.IsTrue(Math.Abs(arc.SweepParameter) < Math.PI);
+                Assert.AreEqual(1.0, result.Curve(corner).EndDirection.Normalized * arc.StartDirection.Normalized, 1e-9);
+                Assert.AreEqual(1.0, arc.EndDirection.Normalized * result.Curve((corner + 2) % 13).StartDirection.Normalized, 1e-9);
+                Path back = ParametricPath.Create(result).RemoveCurves(new[] { corner + 1 });
+                AssertUnchanged(t, back, Enumerable.Range(0, 12).ToArray());
+            }
+            // two arcs
+            Path lens = MakePath(MakeArc(0, -3, 5, 30, 120), MakeArc(0, 2, 5, 210, 120));
+            ParametricPath lensPath = ParametricPath.Create(lens);
+            CollectionAssert.AreEqual(new[] { 0, 1 }, lensPath.GetCorners());
+            AssertConnected(lensPath.RoundCorners(new[] { 0, 1 }, 0.5), 4, true);
+        }
+
+        [TestMethod]
+        public void Remove_roundings_of_the_examples()
+        {
+            Path t = TShape();
+            ParametricPath pp = ParametricPath.Create(t);
+            foreach (int arc in new[] { CoveLeft, CoveRight, RoundLeft, RoundRight }) CollectionAssert.AreEqual(new[] { arc }, pp.GetRemovableCurves(arc));
+            foreach (int line in new[] { BarLeft, Top, Bottom, StemLeft }) Assert.AreEqual(0, pp.GetRemovableCurves(line).Length);
+            int[] same = pp.GetSameRemovableCurves(CoveLeft, out int number);
+            Assert.AreEqual(4, number);
+            Path sharp = pp.RemoveCurves(same);
+            AssertConnected(sharp, 8, false);
+            Assert.AreEqual(BarWidth * BarThickness + StemWidth * (TotalHeight - BarThickness), Area(sharp), 1e-6);
+            // the ends of a slotted hole are no roundings
+            ParametricPath slot = ParametricPath.Create(Slot());
+            Assert.AreEqual(0, slot.GetRemovableCurves(SmallArc).Length);
+            Assert.AreEqual(0, slot.GetRemovableCurves(BigArc).Length);
+            // both sides of a band
+            ParametricPath band = ParametricPath.Create(BandPath());
+            CollectionAssert.AreEquivalent(new[] { 6, 7, 11, 12, 13 }, band.GetRemovableCurves(12));
+            // three bends with the outer radius 19.1, the inner arcs are also removed
+            CollectionAssert.AreEquivalent(new[] { 2, 4, 6, 7, 11, 12, 13, 15, 17 }, band.GetSameRemovableCurves(15, out number));
+            Assert.AreEqual(3, number);
+            AssertConnected(band.RemoveCurves(band.GetSameRemovableCurves(15, out _)), 26 - 9, false);
+            foreach (int arc in new[] { 0, 2, 4, 6 })
+            {
+                int[] bend = band.GetRemovableCurves(arc);
+                AssertConnected(band.RemoveCurves(bend), 26 - bend.Length, false);
+            }
+        }
+
+        [TestMethod]
+        public void Corners_of_open_path()
+        {
+            Path open = MakePath(MakeLine(0, 0, 10, 0), MakeLine(10, 0, 10, 10));
+            ParametricPath pp = ParametricPath.Create(open);
+            CollectionAssert.AreEqual(new[] { 0 }, pp.GetCorners());
+            Path rounded = pp.RoundCorners(new[] { 0 }, 3);
+            AssertConnected(rounded, 3, true);
+            Assert.IsFalse(rounded.IsClosed);
+            Assert.IsNull(pp.RoundCorners(new[] { 0 }, 11));
+            ParametricPath roundedPath = ParametricPath.Create(rounded);
+            Assert.AreEqual(0, roundedPath.GetRemovableCurves(0).Length);
+            AssertUnchanged(open, roundedPath.RemoveCurves(roundedPath.GetRemovableCurves(1)), 0, 1);
+            // undo with a different number of curves
+            Project project = Project.CreateSimpleProject();
+            project.GetActiveModel().Add(open);
+            Path reference = (Path)open.Clone();
+            using (project.Undo.UndoFrame) open.CopyGeometry(rounded);
+            Assert.AreEqual(3, open.CurveCount);
+            Assert.IsTrue(project.Undo.UndoLastStep());
+            Assert.AreEqual(2, open.CurveCount);
+            AssertUnchanged(reference, open, 0, 1);
+        }
+
+        private static GeoPoint Vertex(Path path, int index) => index < path.CurveCount ? path.Curve(index).StartPoint : path.Curve(index - 1).EndPoint;
+
+        /// <summary>Moves the vertex and checks that it is there and that the kind of all connections is unchanged</summary>
+        private static Path MoveVertex(Path path, int index, double dx, double dy)
+        {
+            ParametricPath pp = ParametricPath.Create(path);
+            GeoPoint target = Vertex(path, index) + new GeoVector(dx, dy, 0);
+            Path? result = pp.MoveVertex(index, target);
+            Assert.IsNotNull(result, $"vertex {index} could not be moved by {dx}, {dy}");
+            Assert.IsTrue((Vertex(result, index) | target) < 1e-7, $"vertex {index} is not at the specified position");
+            ParametricPath modified = ParametricPath.Create(result);
+            Assert.AreEqual(pp.Count, modified.Count);
+            for (int i = 0; i < path.CurveCount; i++)
+            {
+                if (i == path.CurveCount - 1 && !path.IsClosed) break;
+                Assert.IsTrue((result.Curve(i).EndPoint | result.Curve((i + 1) % pp.Count).StartPoint) < 1e-9, $"gap after curve {i}");
+                if (pp.GetJoint(i) != ParametricPath.Joint.Connected) Assert.AreEqual(pp.GetJoint(i), modified.GetJoint(i), $"connection after curve {i}, vertex {index} moved by {dx}, {dy}");
+            }
+            return result;
+        }
+
+        private static void AssertVertices(Path path, params double[] xy)
+        {
+            for (int i = 0; i < xy.Length / 2; i++) Assert.IsTrue((Vertex(path, i) | new GeoPoint(xy[2 * i], xy[2 * i + 1])) < 1e-7, $"vertex {i} is at {Vertex(path, i)}");
+        }
+
+        [TestMethod]
+        public void Move_vertex_of_rectangle_and_polygon()
+        {
+            AssertVertices(MoveVertex(Rectangle(20, 10), 2, 3, -2), 0, 0, 23, 0, 23, 8, 0, 8);
+            AssertVertices(MoveVertex(Rectangle(20, 10), 0, 3, -2), 3, -2, 20, -2, 20, 10, 3, 10);
+            AssertVertices(MoveVertex(Rectangle(20, 10), 4, 3, -2), 3, -2, 20, -2, 20, 10, 3, 10);
+            // no conditions: like a polyline
+            Path triangle = MakePath(MakeLine(0, 0, 10, 1), MakeLine(10, 1, 4, 8), MakeLine(4, 8, 0, 0));
+            AssertVertices(MoveVertex(triangle, 1, 2, 3), 0, 0, 12, 4, 4, 8);
+            // a right angle and two other angles
+            Path rightTriangle = MakePath(MakeLine(0, 0, 10, 0), MakeLine(10, 0, 0, 8), MakeLine(0, 8, 0, 0));
+            AssertVertices(MoveVertex(rightTriangle, 1, 2, 1), 0, 1, 12, 1, 0, 8);
+            AssertVertices(MoveVertex(rightTriangle, 0, 2, 1), 2, 1, 10 - 1.25, 1, 2, 6.4);
+        }
+
+        [TestMethod]
+        public void Move_vertex_of_rounded_rectangle()
+        {
+            ParametricPath pp = ParametricPath.Create(Rectangle(20, 10));
+            Path rounded = pp.RoundCorners(pp.GetCorners(), 2);
+            for (int i = 0; i < 8; i++)
+            {
+                foreach ((double dx, double dy) in new[] { (1.0, 0.0), (0.0, 1.0), (-1.5, 0.7), (2.0, -1.0) })
+                {
+                    Path result = MoveVertex(rounded, i, dx, dy);
+                    for (int j = 0; j < 8; j++) if (result.Curve(j) is Ellipse) Assert.AreEqual(2.0, Radius(result, j), 1e-7);
+                    BoundingBox before = rounded.GetBoundingCube(), after = result.GetBoundingCube();
+                    // only the two adjacent sides move
+                    Assert.AreEqual(Math.Abs(dx), Math.Abs(after.Xmin - before.Xmin) + Math.Abs(after.Xmax - before.Xmax), 1e-6);
+                    Assert.AreEqual(Math.Abs(dy), Math.Abs(after.Ymin - before.Ymin) + Math.Abs(after.Ymax - before.Ymax), 1e-6);
+                }
+            }
+            // out of range
+            Assert.IsNull(ParametricPath.Create(rounded).MoveVertex(1, Vertex(rounded, 1) + new GeoVector(-100, 0, 0)));
+        }
+
+        [TestMethod]
+        public void Move_vertices_of_the_examples()
+        {
+            foreach (Path path in new[] { TShape(), Slot(), BandPath() })
+            {
+                double size = path.GetBoundingCube().Size;
+                for (int i = 0; i < path.CurveCount; i++)
+                {
+                    foreach ((double dx, double dy) in new[] { (0.002, 0.0), (0.0, -0.002), (-0.001, 0.0015) }) MoveVertex(path, i, dx * size, dy * size);
+                    AssertUnchanged(path, ParametricPath.Create(path).MoveVertex(i, Vertex(path, i)), Enumerable.Range(0, path.CurveCount).ToArray());
+                }
+            }
+        }
+
+        [TestMethod]
+        public void Move_vertex_of_slot_keeps_opposite_end()
+        {
+            Path slot = Slot();
+            double size = slot.GetBoundingCube().Size;
+            for (int i = 0; i < 4; i++)
+            {
+                int moved = i == SmallArc || i == (SmallArc + 1) % 4 ? SmallArc : BigArc, other = moved == SmallArc ? BigArc : SmallArc;
+                foreach ((double dx, double dy) in new[] { (0.05, 0.0), (0.0, 0.05), (-0.05, 0.08) })
+                {
+                    Path result = MoveVertex(slot, i, dx * size, dy * size);
+                    Assert.IsTrue((Center(result, other) | Center(slot, other)) < 1e-7, $"vertex {i}: the opposite end moved");
+                    Assert.AreEqual(Radius(slot, other), Radius(result, other), 1e-7);
+                    Assert.AreEqual(Radius(slot, moved), Radius(result, moved), 1e-7);
+                }
+            }
+        }
+
+        [TestMethod]
+        public void Move_vertex_out_of_range_is_fast()
+        {   // the vertices are dragged with the mouse, so impossible positions must also be detected without noticeable delay
+            Path path = BandPath();
+            double size = path.GetBoundingCube().Size;
+            System.Diagnostics.Stopwatch longest = new System.Diagnostics.Stopwatch();
+            for (int i = 0; i < path.CurveCount; i++)
+            {
+                foreach ((double dx, double dy) in new[] { (0.5, 0.0), (-0.3, 0.6) })
+                {
+                    ParametricPath pp = ParametricPath.Create(path);
+                    System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+                    pp.MoveVertex(i, Vertex(path, i) + new GeoVector(dx * size, dy * size, 0));
+                    stopwatch.Stop();
+                    if (stopwatch.Elapsed > longest.Elapsed) longest = stopwatch;
+                }
+            }
+            Console.WriteLine($"longest: {longest.ElapsedMilliseconds} ms");
+            Assert.IsTrue(longest.ElapsedMilliseconds < 2000);
+        }
+
+        [TestMethod]
+        public void Move_vertex_of_open_path()
+        {
+            Path angle = MakePath(MakeLine(0, 0, 10, 0), MakeLine(10, 0, 10, 10));
+            AssertVertices(MoveVertex(angle, 1, 2, 1), 0, 1, 12, 1, 12, 10);
+            AssertVertices(MoveVertex(angle, 0, -2, 1), -2, 1, 10, 1, 10, 10);
+            AssertVertices(MoveVertex(angle, 2, 1, 1), 0, 0, 11, 0, 11, 11);
+            Path rounded = ParametricPath.Create(angle).RoundCorners(new[] { 0 }, 3);
+            AssertVertices(MoveVertex(rounded, 1, 2, 0), 0, 0, 9, 0, 12, 3, 12, 10);
+            AssertVertices(MoveVertex(rounded, 0, -2, 1), -2, 1, 7, 1, 10, 4, 10, 10);
+            // an arc and its chord without condition
+            Path segment = MakePath(MakeArc(0, 0, 5, 30, 120), MakeLine(-5 * Math.Cos(Math.PI / 6), 2.5, 5 * Math.Cos(Math.PI / 6), 2.5));
+            Path moved = MoveVertex(segment, 0, 0.5, 0.5);
+            Assert.IsTrue((Vertex(moved, 1) | Vertex(segment, 1)) < 1e-7);
+            Assert.AreEqual(5, Radius(moved, 0), 1e-7);
+            // the chord is longer than the diameter: the radius must change
+            Assert.IsTrue(Radius(MoveVertex(segment, 0, 4, 0), 0) > 6);
+        }
     }
 }

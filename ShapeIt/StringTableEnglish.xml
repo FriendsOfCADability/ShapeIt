@@ -726,4 +726,54 @@
 		<label>Angle of the bend</label>
 		<info>The new angle of the arc</info>
 	</data>
+	<data name="MenuId.Path.RoundCorner">
+		<label>Round corner</label>
+		<info>Round the closest corner with an arc</info>
+	</data>
+	<data name="MenuId.Path.ChamferCorner">
+		<label>Chamfer corner</label>
+		<info>Chamfer the closest corner</info>
+	</data>
+	<data name="MenuId.Path.RoundAllCorners">
+		<label>Round all {0} corners</label>
+		<info>Round all sharp corners of the path with an arc</info>
+	</data>
+	<data name="MenuId.Path.ChamferAllCorners">
+		<label>Chamfer all {0} corners</label>
+		<info>Chamfer all sharp corners of the path</info>
+	</data>
+	<data name="MenuId.Path.RemoveRounding">
+		<label>Remove rounding</label>
+		<info>Remove the arc and extend the adjacent curves to their intersection point</info>
+	</data>
+	<data name="MenuId.Path.RemoveSameRoundings">
+		<label>Remove all {0} roundings with radius {1}</label>
+		<info>Remove all roundings with this radius and extend the adjacent curves</info>
+	</data>
+	<data name="MenuId.Path.RemoveChamfer">
+		<label>Remove chamfer</label>
+		<info>Remove the chamfer and extend the adjacent curves to their intersection point</info>
+	</data>
+	<data name="MenuId.Path.RemoveSameChamfers">
+		<label>Remove all {0} chamfers with length {1}</label>
+		<info>Remove all chamfers with this length and extend the adjacent curves</info>
+	</data>
+	<data name="Constr.Path.Round">
+		<label>Round corners</label>
+	</data>
+	<data name="Constr.Path.Chamfer">
+		<label>Chamfer corners</label>
+	</data>
+	<data name="Path.Chamfer.Length">
+		<label>Length of the chamfer</label>
+		<info>The curve before the corner is shortened by this length</info>
+	</data>
+	<data name="Path.Chamfer.SecondLength">
+		<label>Second length</label>
+		<info>The curve behind the corner is shortened by this length</info>
+	</data>
+	<data name="Path.MoreCorners">
+		<label>More corners</label>
+		<info>Click the path close to a corner to add or remove this corner</info>
+	</data>
 </root>

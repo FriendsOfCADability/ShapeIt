@@ -2720,6 +2720,10 @@
 		<label>Pfad</label>
 		<info>Eigenschaften des Pfades werden angezeigt und können verändert werden</info>
 	</data>
+	<data name="Path.KeepTransitions">
+		<label>Übergänge erhalten</label>
+		<info>Beim Verschieben von Eckpunkten bleiben tangentiale Übergänge und rechte Winkel des Pfades erhalten</info>
+	</data>
 	<data name="Path.Vertex">
 		<label>Eckpunkt</label>
 		<info>Eckpunkt des Pfades</info>

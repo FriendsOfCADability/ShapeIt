@@ -2720,6 +2720,10 @@
 		<label>Path</label>
 		<info>Properties of the path</info>
 	</data>
+	<data name="Path.KeepTransitions">
+		<label>Preserve transitions</label>
+		<info>Tangential transitions and right angles of the path are preserved when vertices are moved</info>
+	</data>
 	<data name="Path.Vertex">
 		<label>Vertex</label>
 		<info>Vertex point of the path</info>

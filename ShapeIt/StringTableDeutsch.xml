@@ -826,4 +826,54 @@
 		<label>Bogenwinkel</label>
 		<info>Der neue Winkel des Bogens</info>
 	</data>
+	<data name="MenuId.Path.RoundCorner">
+		<label>Ecke runden</label>
+		<info>Die nächstgelegene Ecke mit einem Bogen abrunden</info>
+	</data>
+	<data name="MenuId.Path.ChamferCorner">
+		<label>Ecke fasen</label>
+		<info>Die nächstgelegene Ecke mit einer Fase versehen</info>
+	</data>
+	<data name="MenuId.Path.RoundAllCorners">
+		<label>Alle {0} Ecken runden</label>
+		<info>Alle scharfen Ecken des Pfades mit einem Bogen abrunden</info>
+	</data>
+	<data name="MenuId.Path.ChamferAllCorners">
+		<label>Alle {0} Ecken fasen</label>
+		<info>Alle scharfen Ecken des Pfades mit einer Fase versehen</info>
+	</data>
+	<data name="MenuId.Path.RemoveRounding">
+		<label>Rundung entfernen</label>
+		<info>Den Bogen entfernen und die benachbarten Kurven bis zu ihrem Schnittpunkt verlängern</info>
+	</data>
+	<data name="MenuId.Path.RemoveSameRoundings">
+		<label>Alle {0} Rundungen mit Radius {1} entfernen</label>
+		<info>Alle Rundungen mit diesem Radius entfernen und die benachbarten Kurven verlängern</info>
+	</data>
+	<data name="MenuId.Path.RemoveChamfer">
+		<label>Fase entfernen</label>
+		<info>Die Fase entfernen und die benachbarten Kurven bis zu ihrem Schnittpunkt verlängern</info>
+	</data>
+	<data name="MenuId.Path.RemoveSameChamfers">
+		<label>Alle {0} Fasen mit Länge {1} entfernen</label>
+		<info>Alle Fasen mit dieser Länge entfernen und die benachbarten Kurven verlängern</info>
+	</data>
+	<data name="Constr.Path.Round">
+		<label>Ecken runden</label>
+	</data>
+	<data name="Constr.Path.Chamfer">
+		<label>Ecken fasen</label>
+	</data>
+	<data name="Path.Chamfer.Length">
+		<label>Fasenlänge</label>
+		<info>Um diese Länge wird die Kurve vor der Ecke gekürzt</info>
+	</data>
+	<data name="Path.Chamfer.SecondLength">
+		<label>Zweite Fasenlänge</label>
+		<info>Um diese Länge wird die Kurve nach der Ecke gekürzt</info>
+	</data>
+	<data name="Path.MoreCorners">
+		<label>Weitere Ecken</label>
+		<info>Den Pfad in der Nähe einer Ecke anklicken, um sie hinzuzufügen oder wieder zu entfernen</info>
+	</data>
 </root>

@@ -136,7 +136,7 @@ namespace CADability
             for (int i = 0; i < joints.Length; i++) AddJoint(i);
             AddRightAnglesAcrossArcs();
             AddAlignments();
-            foreach (Condition condition in conditions) condition.Tolerance = solverPrecision + 2 * Math.Abs(condition.Evaluate(original));
+            SetTolerance(conditions);
         }
 
         /// <summary>
@@ -875,20 +875,503 @@ namespace CADability
                 }
             }
             Path result = (Path)path.Clone(); // also clones the attributes
-            ICurve2D[] curves2d = Enumerable.Range(0, count).Select(i => NormalizedCurve2D(curves[i], i)).ToArray();
-            bool[] toCheck = Enumerable.Repeat(true, count).ToArray();
-            if (IsSelfIntersecting(curves2d, toCheck) && !IsSelfIntersecting(Enumerable.Range(0, count).Select(OriginalCurve2D).ToArray(), toCheck)) return null;
+            if (IsNewlySelfIntersecting(curves)) return null;
             result.Set(curves);
             return result;
         }
 
-        /// <summary>The modified curve in the normalized coordinate system, i is the index of the original curve</summary>
-        private ICurve2D NormalizedCurve2D(ICurve curve, int i)
+        /// <summary>A line or an arc in the plane of the path in the normalized coordinate system</summary>
+        private ICurve2D NormalizedCurve2D(ICurve curve)
         {
             if (!(curve is Ellipse arc)) return new Line2D(Normalize(curve.StartPoint), Normalize(curve.EndPoint));
             GeoPoint2D center = Normalize(arc.Center);
             GeoVector2D toStart = Normalize(arc.StartPoint) - center;
-            return new Arc2D(center, original[3 * i + 2], new Angle(Math.Atan2(toStart.y, toStart.x)), new SweepAngle(Math.Sign(sweep[i]) * Math.Abs(arc.SweepParameter)));
+            return new Arc2D(center, arc.MajorRadius / size, new Angle(Math.Atan2(toStart.y, toStart.x)),
+                new SweepAngle(arc.Plane.Normal * plane.Normal > 0 ? arc.SweepParameter : -arc.SweepParameter));
+        }
+        #endregion
+
+        #region vertices
+        /// <summary>
+        /// Moves a vertex to a new position. The tangential and perpendicular connections of the path are preserved, so other vertices may also move:
+        /// moving a corner of a rectangle yields a rectangle, where the opposite corner is unchanged. The radii are preserved, if possible.
+        /// Vertices without tangential or right-angled curves behave like the vertices of a polyline.
+        /// </summary>
+        /// <param name="index">The index of the curve, which starts with this vertex, or <see cref="Count"/> for the end point of the last curve</param>
+        /// <param name="position">The new position, will be projected into the plane of the path</param>
+        /// <returns>The modified path or null, if not possible</returns>
+        public Path MoveVertex(int index, GeoPoint position)
+        {
+            if (index < 0 || index > count || (closed && count == 1)) return null;
+            if (closed) index %= count;
+            int before = closed ? Previous(index) : index - 1, after = index < count ? index : -1; // -1: free end
+            GeoPoint2D from = after >= 0 ? startPoint[after] : endPoint[before], to = Normalize(position), current = from;
+            if ((from | to) * size < Precision.eps) return (Path)path.Clone();
+
+            Condition OnCurve(int i, Func<GeoPoint2D> point) => new Condition
+            {
+                Curves = new[] { i },
+                Evaluate = x => isArc[i] ? (point() | Center(x, i)) - x[3 * i + 2] : SignedDistance(x, i, point())
+            };
+            List<Condition> valid = new List<Condition>(conditions);
+            bool isFreeEnd = before < 0 || after < 0;
+            HashSet<int> toModify = new HashSet<int>(new[] { before, after }.Where(i => i >= 0));
+            // the vertex may slide along the common line or circle of the two curves
+            bool sameSupport = !isFreeEnd && joints[before] == Joint.Tangential && isArc[before] == isArc[after] && (!isArc[before] || jointSide[before] == 0);
+            if (!isFreeEnd && !sameSupport && joints[before] == Joint.Tangential)
+            {   // the two curves only touch each other, so the point of contact must be specified
+                double Difference(double[] x, bool horizontal)
+                {
+                    if (!TryGetVertex(x, before, after, out GeoPoint2D vertex)) return double.NaN;
+                    return horizontal ? vertex.x - current.x : vertex.y - current.y;
+                }
+                valid.Add(new Condition { Curves = new[] { before, after }, Evaluate = x => Difference(x, true) });
+                valid.Add(new Condition { Curves = new[] { before, after }, Evaluate = x => Difference(x, false) });
+            }
+            else
+            {
+                foreach (int i in sameSupport ? new HashSet<int> { before } : toModify) valid.Add(OnCurve(i, () => current));
+            }
+            Dictionary<int, GeoPoint2D> fixedVertices = new Dictionary<int, GeoPoint2D> { [index] = to };
+
+            // arcs without any condition may change their radius
+            bool IsIndependentArc(int i) => isArc[i] && !valid.Any(c => c.Curves.Length > 1 && c.Curves.Contains(i));
+            bool TrySolve(HashSet<int> active, List<Condition> toSolve, bool rotate, bool modifyRadii, out double[] solution)
+            {
+                List<int> free = new List<int>();
+                bool radiusModified = false;
+                foreach (int i in active.OrderBy(i => i))
+                {
+                    if (isArc[i] || rotate) free.Add(3 * i);
+                    free.Add(3 * i + 1);
+                    if (!modifyRadii || !(HasDependentRadius(i) || IsIndependentArc(i))) continue;
+                    free.Add(3 * i + 2);
+                    radiusModified = true;
+                }
+                solution = null;
+                if (modifyRadii && !radiusModified) return false; // already tried
+                solution = Solve(new Dictionary<int, double>(), free, toSolve, f => current = from + f * (to - from));
+                return solution != null;
+            }
+
+            if (isFreeEnd || joints[before] == Joint.Connected)
+            {   // like a polyline: the other ends of the two curves stay fixed, if there is no other condition
+                List<Condition> pinned = new List<Condition>(valid);
+                Dictionary<int, GeoPoint2D> pinnedVertices = new Dictionary<int, GeoPoint2D>(fixedVertices);
+                foreach (int i in toModify)
+                {
+                    if (isArc[i] && !IsIndependentArc(i)) continue;
+                    foreach (bool atEnd in new[] { false, true })
+                    {
+                        int vertex = closed ? (atEnd ? Next(i) : i) : (atEnd ? i + 1 : i);
+                        bool isEnd = !closed && (vertex == 0 || vertex == count);
+                        if (vertex == index || (!isEnd && joints[closed ? Previous(vertex) : vertex - 1] != Joint.Connected)) continue;
+                        GeoPoint2D point = atEnd ? endPoint[i] : startPoint[i];
+                        pinned.Add(OnCurve(i, () => point));
+                        if (isEnd) pinnedVertices[vertex] = point;
+                    }
+                }
+                SetTolerance(pinned);
+                HashSet<int> active = new HashSet<int>(toModify);
+                AddDependentArcs(active, pinned);
+                foreach (bool rotate in new[] { false, true })
+                {
+                    foreach (bool modifyRadii in new[] { false, true })
+                    {
+                        if (TrySolve(active, pinned, rotate, modifyRadii, out double[] solution) && MakePath(solution, pinnedVertices) is Path result) return result;
+                    }
+                }
+            }
+            SetTolerance(valid);
+            foreach (bool rotate in new[] { false, true })
+            {   // it is preferred to move more lines instead of rotating a line
+                HashSet<int> active = new HashSet<int>(toModify);
+                if (rotate)
+                {   // first try to keep all other arcs, e.g. the opposite end of a slotted hole
+                    for (int i = 0; i < 2; i++)
+                    {
+                        if (TrySolve(active, valid, true, false, out double[] solution) && MakePath(solution, fixedVertices) is Path result) return result;
+                        AddConnectedLines(active, valid);
+                    }
+                    active = new HashSet<int>(toModify);
+                }
+                AddDependentArcs(active, valid);
+                for (int ring = 0; ring < maxRings; ring++)
+                {
+                    // moving all curves is not a modification
+                    if (!rotate && closed && ring > 0 && active.Count == count) break;
+                    foreach (bool modifyRadii in new[] { false, true })
+                    {
+                        // when there is a solution, which is not a valid path, the position is out of range. Other solutions would be surprising
+                        if (TrySolve(active, valid, rotate, modifyRadii, out double[] solution)) return MakePath(solution, fixedVertices);
+                    }
+                    int activeCount = active.Count;
+                    AddConnectedLines(active, valid);
+                    AddDependentArcs(active, valid);
+                    if (active.Count == activeCount) break;
+                }
+            }
+            return null;
+        }
+
+        private void SetTolerance(List<Condition> toSet)
+        {
+            foreach (Condition condition in toSet) condition.Tolerance = solverPrecision + 2 * Math.Abs(condition.Evaluate(original));
+        }
+        #endregion
+
+        #region corners
+        // These modifications change the number of curves. The curves are trimmed or extended, new curves are inserted or curves are removed.
+
+        private bool IsCornerJoint(int joint)
+        {
+            GeoVector2D dir1 = DirectionAt(joint, true), dir2 = DirectionAt(Next(joint), false);
+            return Math.Abs(Cross(dir1, dir2)) > 1e-3; // neither a tangential connection nor a cusp
+        }
+
+        /// <summary>
+        /// All sharp corners of the path. A corner is specified by the index of the curve, which ends there.
+        /// </summary>
+        public int[] GetCorners() => Enumerable.Range(0, joints.Length).Where(IsCornerJoint).ToArray();
+
+        /// <summary>The position of the corner</summary>
+        public GeoPoint GetCornerPoint(int corner) => path.Curve(corner).EndPoint;
+
+        /// <summary>
+        /// The sharp corner at one of the two ends of the curve
+        /// </summary>
+        /// <param name="index">Index of the curve</param>
+        /// <param name="point">When there is a corner at both ends, the closer one is returned</param>
+        /// <returns>The corner or -1, if there is none</returns>
+        public int GetClosestCorner(int index, GeoPoint point)
+        {
+            List<int> corners = new List<int>();
+            if (index < joints.Length) corners.Add(index);
+            if (closed || index > 0) corners.Add(Previous(index));
+            corners.RemoveAll(i => i >= joints.Length || !IsCornerJoint(i));
+            if (corners.Count == 0) return -1;
+            return point.IsValid ? corners.OrderBy(i => GetCornerPoint(i) | point).First() : corners[0];
+        }
+
+        /// <summary>
+        /// Inserts tangential arcs at the corners. A curve between two corners vanishes, when the two arcs exactly meet.
+        /// </summary>
+        /// <param name="corners">The corners, see <see cref="GetCorners"/></param>
+        /// <param name="radius">The radius of all these arcs</param>
+        /// <returns>The modified path or null, if the radius is too large</returns>
+        public Path RoundCorners(IEnumerable<int> corners, double radius)
+        {
+            if (!(radius > Precision.eps) || double.IsInfinity(radius)) return null;
+            Trimming trimming = new Trimming(this);
+            foreach (int i in corners.Distinct())
+            {
+                int j = Next(i);
+                if (!IsCornerJoint(i) || !TryGetFillet(i, j, radius / size, out GeoPoint2D center, out double end, out double start)) return null;
+                trimming.End[i] = end;
+                trimming.Start[j] = start;
+                GeoVector2D toStart = PointAtPosition(i, end, 0.0) - center, toEnd = PointAtPosition(j, start, 0.0) - center;
+                double side = Math.Sign(Cross(DirectionAt(i, true), DirectionAt(j, false)));
+                double startAngle = Math.Atan2(toStart.y, toStart.x);
+                Ellipse arc = Ellipse.Construct();
+                arc.SetArcPlaneCenterRadiusAngles(plane, ToGlobal(center), radius, startAngle, side * PositiveAngle(side * (Math.Atan2(toEnd.y, toEnd.x) - startAngle)));
+                trimming.Insert(i, arc);
+            }
+            return trimming.MakePath();
+        }
+
+        /// <summary>
+        /// Replaces the corners by lines.
+        /// </summary>
+        /// <param name="corners">The corners, see <see cref="GetCorners"/></param>
+        /// <param name="distance">The length, by which the curve before the corner is shortened</param>
+        /// <param name="secondDistance">The length, by which the curve behind the corner is shortened</param>
+        /// <returns>The modified path or null, if the distances are too large</returns>
+        public Path ChamferCorners(IEnumerable<int> corners, double distance, double secondDistance)
+        {
+            if (!(distance > Precision.eps && secondDistance > Precision.eps)) return null;
+            Trimming trimming = new Trimming(this);
+            foreach (int i in corners.Distinct())
+            {
+                int j = Next(i);
+                if (!IsCornerJoint(i)) return null;
+                trimming.End[i] = CurveLength(i) - distance / size / (isArc[i] ? original[3 * i + 2] : 1.0);
+                trimming.Start[j] = secondDistance / size / (isArc[j] ? original[3 * j + 2] : 1.0);
+                if (trimming.End[i] < 0 || trimming.Start[j] > CurveLength(j)) return null;
+                trimming.Insert(i, Line.TwoPoints(ToGlobal(PointAtPosition(i, trimming.End[i], 0.0)), ToGlobal(PointAtPosition(j, trimming.Start[j], 0.0))));
+            }
+            return trimming.MakePath();
+        }
+
+        /// <summary>
+        /// Checks whether the curve is a rounding, a cove or a chamfer, which can be removed by extending the two adjacent curves to their intersection point.
+        /// </summary>
+        /// <param name="index">Index of the curve</param>
+        /// <returns>All curves, which have to be removed together: the parts of a divided arc and the opposite arc in the bend of a band. Empty, if not possible</returns>
+        public int[] GetRemovableCurves(int index)
+        {
+            int[] single = GetSegment(index).ToArray();
+            if (!IsRemovable(single)) return new int[0];
+            if (isArc[index])
+            {   // keep the width of a band
+                int[] all = single.Union(GetCoupledArcs(single)).ToArray();
+                if (RemoveCurves(all) != null) return all;
+            }
+            return RemoveCurves(single) != null ? single : new int[0];
+        }
+
+        /// <summary>
+        /// All curves, which are of the same kind as the provided removable curve: arcs with the same radius or chamfers with the same length
+        /// </summary>
+        /// <param name="index">Index of the curve</param>
+        /// <param name="number">The number of the roundings or chamfers, a divided arc only counts once</param>
+        /// <returns>The curves to remove, including the opposite arcs of the bends of a band</returns>
+        public int[] GetSameRemovableCurves(int index, out int number)
+        {
+            HashSet<int> res = new HashSet<int>();
+            number = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (isArc[i] != isArc[index] || res.Contains(i)) continue;
+                double difference = isArc[i] ? original[3 * i + 2] - original[3 * index + 2] : CurveLength(i) - CurveLength(index);
+                List<int> segment = GetSegment(i);
+                if (Math.Abs(difference) * size > Precision.eps || !IsRemovable(segment)) continue;
+                res.UnionWith(segment);
+                number++;
+            }
+            if (isArc[index])
+            {   // keep the width of a band
+                int[] all = res.Union(GetCoupledArcs(res)).ToArray();
+                if (RemoveCurves(all) != null) return all;
+            }
+            return res.ToArray();
+        }
+
+        private bool IsRemovable(IList<int> segment)
+        {
+            int first = segment[0], last = segment[segment.Count - 1];
+            if (!closed && (first == 0 || last == count - 1)) return false;
+            int previous = Previous(first), next = Next(last);
+            if (previous == next || segment.Contains(previous)) return false;
+            if (isArc[first])
+            {
+                if (segment.Sum(i => Math.Abs(sweep[i])) > Math.PI - angularPrecision) return false;
+                // two arcs connected by two lines are a slotted hole
+                List<int> opposite = GetSegment(next);
+                if (!isArc[next] && closed)
+                {
+                    int other = Next(opposite[opposite.Count - 1]);
+                    if (isArc[other])
+                    {
+                        opposite = GetSegment(other);
+                        int back = Next(opposite[opposite.Count - 1]);
+                        if (GetSegment(back).Contains(previous) && !isArc[previous]) return false;
+                    }
+                }
+            }
+            else
+            {   // a chamfer bends twice in the same direction, is shorter than the longer one of the adjacent curves and shorter than both, when they are extended
+                if (segment.Count > 1 || !IsCornerJoint(previous) || !IsCornerJoint(last)) return false;
+                double length = path.Curve(first).Length;
+                if (length > 0.99 * Math.Max(path.Curve(previous).Length, path.Curve(next).Length)) return false;
+                GeoVector2D dir = Direction(original, first), before = DirectionAt(previous, true), behind = DirectionAt(next, false);
+                double cross1 = Cross(before, dir), cross2 = Cross(dir, behind);
+                if (cross1 * cross2 <= 0 || before * dir < 0.17 || dir * behind < 0.17) return false; // less than 80°
+                if (!TryGetExtension(previous, next, path.Curve(first).PointAt(0.5), out double end, out double start)) return false;
+                double extendedPrevious = end * (isArc[previous] ? original[3 * previous + 2] : 1.0) * size;
+                double extendedNext = (CurveLength(next) - start) * (isArc[next] ? original[3 * next + 2] : 1.0) * size;
+                if (length > 0.99 * Math.Min(extendedPrevious, extendedNext)) return false;
+            }
+            return TryGetExtension(previous, next, path.Curve(segment[segment.Count / 2]).PointAt(0.5), out _, out _);
+        }
+
+        /// <summary>
+        /// Removes curves (e.g. roundings) and extends the adjacent curves to their intersection point.
+        /// </summary>
+        /// <param name="curves">Indices of the curves, see <see cref="GetRemovableCurves"/></param>
+        /// <returns>The modified path or null, if not possible</returns>
+        public Path RemoveCurves(IEnumerable<int> curves)
+        {
+            HashSet<int> toRemove = new HashSet<int>(curves);
+            if (toRemove.Count == 0 || toRemove.Count >= count) return null;
+            Trimming trimming = new Trimming(this);
+            trimming.Removed.UnionWith(toRemove);
+            foreach (int first in toRemove)
+            {
+                if (closed || first > 0 ? toRemove.Contains(Previous(first)) : false) continue; // not the first one of consecutive curves
+                List<int> consecutive = new List<int> { first };
+                while (toRemove.Contains(Next(consecutive[consecutive.Count - 1]))) consecutive.Add(Next(consecutive[consecutive.Count - 1]));
+                int last = consecutive[consecutive.Count - 1];
+                if (!closed && (first == 0 || last == count - 1 || last < first)) return null;
+                int previous = Previous(first), next = Next(last);
+                if (previous == next || !TryGetExtension(previous, next, path.Curve(consecutive[consecutive.Count / 2]).PointAt(0.5), out double end, out double start)) return null;
+                trimming.End[previous] = end;
+                trimming.Start[next] = start;
+            }
+            return trimming.MakePath();
+        }
+
+        private static double Cross(GeoVector2D a, GeoVector2D b) => a.x * b.y - a.y * b.x;
+
+        /// <summary>The length of a line or the (positive) angle of an arc, see <see cref="PointAtPosition"/></summary>
+        private double CurveLength(int i) => isArc[i] ? Math.Abs(sweep[i]) : startPoint[i] | endPoint[i];
+
+        /// <summary>
+        /// Calculates the circle, which is tangential to both curves at the inner side of their common corner
+        /// </summary>
+        /// <param name="radius">normalized</param>
+        /// <param name="end">The position on curve i, where the arc starts</param>
+        /// <param name="start">The position on curve j, where the arc ends</param>
+        private bool TryGetFillet(int i, int j, double radius, out GeoPoint2D center, out double end, out double start)
+        {
+            double left = Math.Sign(Cross(DirectionAt(i, true), DirectionAt(j, false))) * radius;
+            center = endPoint[i];
+            end = start = 0.0;
+            double best = double.MaxValue;
+            foreach (GeoPoint2D p in IntersectSupports(i, left, j, left))
+            {
+                double pi = PositionOnCurve(i, p), pj = PositionOnCurve(j, p);
+                double li = CurveLength(i), lj = CurveLength(j);
+                if (pi < -1e-9 || pi > li || pj < 0 || pj > lj + 1e-9) continue;
+                double trimmed = (li - pi) * (isArc[i] ? original[3 * i + 2] : 1.0) + pj * (isArc[j] ? original[3 * j + 2] : 1.0);
+                if (trimmed >= best) continue;
+                best = trimmed;
+                center = p;
+                end = pi;
+                start = pj;
+            }
+            return best < double.MaxValue;
+        }
+
+        /// <summary>
+        /// Finds the intersection point beyond the end of curve i and before the start of curve j, which is closest to the provided point
+        /// </summary>
+        private bool TryGetExtension(int i, int j, GeoPoint closeTo, out double end, out double start)
+        {
+            end = start = 0.0;
+            GeoPoint2D reference = Normalize(closeTo);
+            double best = double.MaxValue;
+            foreach (GeoPoint2D p in IntersectSupports(i, 0.0, j, 0.0))
+            {
+                double pi = PositionOnCurve(i, p), pj = PositionOnCurve(j, p);
+                if (isArc[j]) pj -= 2 * Math.PI;
+                if (pi < CurveLength(i) || pj > 0 || (p | reference) >= best) continue;
+                if (isArc[j] && CurveLength(j) - pj > 2 * Math.PI - 1e-6) continue;
+                best = p | reference;
+                end = pi;
+                start = pj;
+            }
+            return best < double.MaxValue;
+        }
+
+        /// <summary>
+        /// Intersection points of the unbounded curves, which are offset to the left side by the provided distances
+        /// </summary>
+        private List<GeoPoint2D> IntersectSupports(int i, double leftI, int j, double leftJ)
+        {
+            List<GeoPoint2D> res = new List<GeoPoint2D>();
+            double OffsetRadius(int k, double left) => original[3 * k + 2] - Math.Sign(sweep[k]) * left;
+            if (!isArc[i] && !isArc[j])
+            {
+                GeoVector2D dir = Direction(original, i), normal = Normal(original, j);
+                double denominator = dir * normal;
+                if (Math.Abs(denominator) < 1e-6) return res;
+                GeoPoint2D p = startPoint[i] + leftI * Normal(original, i);
+                res.Add(p + ((normal * (startPoint[j] - p) + leftJ) / denominator) * dir);
+            }
+            else if (isArc[i] && isArc[j])
+            {
+                double r1 = OffsetRadius(i, leftI), r2 = OffsetRadius(j, leftJ);
+                GeoVector2D connection = Center(original, j) - Center(original, i);
+                double distance = connection.Length;
+                if (r1 < 1e-9 || r2 < 1e-9 || distance < 1e-9) return res;
+                double along = (distance * distance + r1 * r1 - r2 * r2) / (2 * distance), square = r1 * r1 - along * along;
+                if (square < 0) return res;
+                connection = (1.0 / distance) * connection;
+                foreach (double sign in new[] { 1.0, -1.0 })
+                {
+                    res.Add(Center(original, i) + along * connection + (sign * Math.Sqrt(square)) * new GeoVector2D(-connection.y, connection.x));
+                }
+            }
+            else
+            {
+                int line = isArc[i] ? j : i, arc = isArc[i] ? i : j;
+                double left = isArc[i] ? leftJ : leftI, r = OffsetRadius(arc, isArc[i] ? leftI : leftJ);
+                double offset = SignedDistance(original, line, Center(original, arc)) - left, square = r * r - offset * offset;
+                if (r < 1e-9 || square < 0) return res;
+                GeoPoint2D foot = Center(original, arc) - offset * Normal(original, line);
+                foreach (double sign in new[] { 1.0, -1.0 }) res.Add(foot + (sign * Math.Sqrt(square)) * Direction(original, line));
+            }
+            return res;
+        }
+
+        /// <summary>
+        /// Creates a path from trimmed, removed and inserted curves
+        /// </summary>
+        private class Trimming
+        {
+            private readonly ParametricPath owner;
+            /// <summary>New start and end positions on the curves, see <see cref="PointAtPosition"/></summary>
+            public readonly double[] Start, End;
+            public readonly HashSet<int> Removed = new HashSet<int>();
+            private readonly Dictionary<int, ICurve> inserted = new Dictionary<int, ICurve>();
+
+            public Trimming(ParametricPath owner)
+            {
+                this.owner = owner;
+                Start = new double[owner.count];
+                End = Enumerable.Range(0, owner.count).Select(owner.CurveLength).ToArray();
+            }
+
+            /// <summary>Inserts a curve behind the curve with the provided index</summary>
+            public void Insert(int index, ICurve curve)
+            {
+                ((IGeoObject)curve).CopyAttributes((IGeoObject)owner.path.Curve(index));
+                inserted[index] = curve;
+            }
+
+            /// <summary>Returns null, if the path is not valid</summary>
+            public Path MakePath()
+            {
+                List<ICurve> curves = new List<ICurve>();
+                for (int i = 0; i < owner.count; i++)
+                {
+                    if (!Removed.Contains(i))
+                    {
+                        ICurve curve = owner.path.Curve(i).Clone();
+                        bool startModified = Start[i] != 0.0, endModified = End[i] != owner.CurveLength(i);
+                        double length = End[i] - Start[i], scaled = length * owner.size * (owner.isArc[i] ? owner.original[3 * i + 2] : 1.0);
+                        bool vanished = false;
+                        if (startModified || endModified)
+                        {
+                            vanished = Math.Abs(scaled) < Precision.eps && startModified && endModified;
+                            if (!vanished && scaled < Precision.eps) return null;
+                            GeoPoint start = startModified ? owner.ToGlobal(owner.PointAtPosition(i, Start[i], 0.0)) : curve.StartPoint;
+                            GeoPoint end = endModified ? owner.ToGlobal(owner.PointAtPosition(i, End[i], 0.0)) : curve.EndPoint;
+                            if (curve is Line line) line.SetTwoPoints(start, end);
+                            else
+                            {
+                                if (length > 2 * Math.PI - 1e-6) return null;
+                                GeoVector2D toStart = owner.Normalize(start) - Center(owner.original, i);
+                                ((Ellipse)curve).SetArcPlaneCenterRadiusAngles(owner.plane, ((Ellipse)curve).Center, ((Ellipse)curve).MajorRadius,
+                                    Math.Atan2(toStart.y, toStart.x), Math.Sign(owner.sweep[i]) * length);
+                            }
+                        }
+                        if (!vanished) curves.Add(curve);
+                    }
+                    if (inserted.TryGetValue(i, out ICurve toInsert)) curves.Add(toInsert);
+                }
+                if (curves.Count == 0 || owner.IsNewlySelfIntersecting(curves)) return null;
+                Path result = (Path)owner.path.Clone(); // also clones the attributes
+                result.Set(curves.ToArray());
+                return result.IsClosed == owner.closed ? result : null;
+            }
+        }
+
+        /// <summary>Is the path of these curves self intersecting, while the original path is not?</summary>
+        private bool IsNewlySelfIntersecting(IEnumerable<ICurve> curves)
+        {
+            return IsSelfIntersecting(curves.Select(NormalizedCurve2D).ToArray(), null)
+                && !IsSelfIntersecting(Enumerable.Range(0, count).Select(OriginalCurve2D).ToArray(), null);
         }
         #endregion
 
@@ -1111,7 +1594,8 @@ namespace CADability
         /// Changes the parameters from the original values to the target values in several steps. This makes sure that we get
         /// the solution, which evolves from the original path, when there is more than one solution.
         /// </summary>
-        private double[] Solve(Dictionary<int, double> targets, List<int> free, List<Condition> valid)
+        /// <param name="setProgress">Called with values up to 1 before each step, when the conditions depend on the progress</param>
+        private double[] Solve(Dictionary<int, double> targets, List<int> free, List<Condition> valid, Action<double> setProgress = null)
         {
             double[] x = (double[])original.Clone();
             HashSet<int> freeCurves = new HashSet<int>(free.Select(v => v / 3));
@@ -1119,6 +1603,7 @@ namespace CADability
             for (int step = 1; step <= homotopySteps; step++)
             {
                 double f = (double)step / homotopySteps;
+                setProgress?.Invoke(f);
                 foreach (KeyValuePair<int, double> kv in targets) x[kv.Key] = step == homotopySteps ? kv.Value : original[kv.Key] + f * (kv.Value - original[kv.Key]);
                 if (!Newton(x, free, toSolve)) return null;
             }
@@ -1181,8 +1666,15 @@ namespace CADability
         /// <summary>
         /// Creates the path from the parameters. Returns null, if the path is not valid.
         /// </summary>
-        private Path MakePath(double[] x)
+        /// <param name="x">The parameters of the curves</param>
+        /// <param name="fixedVertices">Specified positions of vertices, the key is the index of the curve, which starts with this vertex</param>
+        private Path MakePath(double[] x, Dictionary<int, GeoPoint2D> fixedVertices = null)
         {
+            bool IsFixed(int vertexIndex, out GeoPoint2D position)
+            {
+                position = GeoPoint2D.Origin;
+                return fixedVertices != null && fixedVertices.TryGetValue(vertexIndex, out position);
+            }
             bool[] changed = new bool[count];
             for (int i = 0; i < count; i++)
             {
@@ -1194,21 +1686,28 @@ namespace CADability
             for (int i = 0; i < joints.Length; i++)
             {
                 int j = Next(i);
-                if (!changed[i] && !changed[j]) continue;
+                bool isFixed = IsFixed(j, out GeoPoint2D fixedVertex);
+                if (!changed[i] && !changed[j] && !isFixed) continue;
                 if (!TryGetVertex(x, i, j, out GeoPoint2D vertex)) return null;
+                if (isFixed)
+                {   // on a common line or circle the vertex is not defined by the two curves, otherwise it must be the correct intersection point
+                    bool sameSupport = joints[i] == Joint.Tangential && isArc[i] == isArc[j] && (!isArc[i] || jointSide[i] == 0);
+                    if (!sameSupport && (vertex | fixedVertex) > 1e-6) return null;
+                    vertex = fixedVertex;
+                }
                 end[i] = start[j] = vertex;
                 endChanged[i] = startChanged[j] = true;
             }
             if (joints.Length < count)
             {   // the free ends of an open path
-                if (changed[0])
+                if (IsFixed(0, out GeoPoint2D fixedStart) || changed[0])
                 {
-                    start[0] = FreeEnd(x, 0, startPoint[0]);
+                    start[0] = IsFixed(0, out fixedStart) ? fixedStart : FreeEnd(x, 0, startPoint[0]);
                     startChanged[0] = true;
                 }
-                if (changed[count - 1])
+                if (IsFixed(count, out GeoPoint2D fixedEnd) || changed[count - 1])
                 {
-                    end[count - 1] = FreeEnd(x, count - 1, endPoint[count - 1]);
+                    end[count - 1] = IsFixed(count, out fixedEnd) ? fixedEnd : FreeEnd(x, count - 1, endPoint[count - 1]);
                     endChanged[count - 1] = true;
                 }
             }
@@ -1235,7 +1734,7 @@ namespace CADability
                     GeoVector2D toStart = start[i] - center, toEnd = end[i] - center;
                     double startAngle = Math.Atan2(toStart.y, toStart.x);
                     double newSweep = sweep[i];
-                    if (modified && joints.Length > 0)
+                    if (modified && !(closed && count == 1))
                     {
                         newSweep = PositiveAngle(Math.Sign(sweep[i]) * (Math.Atan2(toEnd.y, toEnd.x) - startAngle));
                         if (newSweep * radius * size < Precision.eps) return null;
@@ -1319,21 +1818,23 @@ namespace CADability
             return Center(x, i) + (x[3 * i + 2] / radial.Length) * radial;
         }
 
+        /// <param name="toCheck">Only check intersections with these curves, null: check all</param>
         private bool IsSelfIntersecting(ICurve2D[] curves, bool[] toCheck)
         {
+            int numberOfJoints = curves.Length > 1 ? (closed ? curves.Length : curves.Length - 1) : 0; // the number of curves may differ from the original path
             BoundingRect[] extents = curves.Select(c => c.GetExtent()).ToArray();
             for (int i = 0; i < curves.Length; i++)
             {
                 for (int j = i + 1; j < curves.Length; j++)
                 {
-                    if ((toCheck[i] || toCheck[j]) && !BoundingRect.Disjoint(extents[i], extents[j]))
+                    if ((toCheck == null || toCheck[i] || toCheck[j]) && !BoundingRect.Disjoint(extents[i], extents[j]))
                     {
                         foreach (GeoPoint2DWithParameter ip in curves[i].Intersect(curves[j]))
                         {
                             if (!curves[i].IsParameterOnCurve(ip.par1) || !curves[j].IsParameterOnCurve(ip.par2)) continue;
                             // not the common vertex. Intersections close to a tangential connection are not very precise
-                            if (i < joints.Length && Next(i) == j && (ip.p | curves[i].EndPoint) < 1e-3) continue;
-                            if (j < joints.Length && Next(j) == i && (ip.p | curves[j].EndPoint) < 1e-3) continue;
+                            if (i < numberOfJoints && (i + 1) % curves.Length == j && (ip.p | curves[i].EndPoint) < 1e-3) continue;
+                            if (j < numberOfJoints && (j + 1) % curves.Length == i && (ip.p | curves[j].EndPoint) < 1e-3) continue;
                             return true;
                         }
                     }

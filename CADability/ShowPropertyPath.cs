@@ -18,6 +18,24 @@ namespace CADability.UserInterface
 		private IPropertyEntry[] subEntries; // abhängig von der Form, also Rechteck, Parallelogramm
 		private IPropertyEntry[] attributeProperties; // Anzeigen für die Attribute (Ebene, Farbe u.s.w)
 		private DoubleProperty area, length;
+		private GeoPointProperty[] vertices;
+		// While a vertex is dragged or its coordinates are edited, all positions refer to the path as it was at the beginning. So the
+		// result doesn't depend on the intermediate positions, and moving the vertex back restores the original path.
+		private (int index, ParametricPath original) modifiedVertex = (-1, null);
+		private bool isDragging; // a vertex is modified with the mouse
+		private bool isSettingVertex; // the path is changed by this object
+		/// <summary>
+		/// Raised when the modification of a vertex (by the mouse or by editing the coordinates) is finished
+		/// </summary>
+		public event Action<Path> VertexModifiedEvent;
+		/// <summary>
+		/// Preserve tangential and perpendicular connections, when a vertex is moved. This is a global setting.
+		/// </summary>
+		public bool KeepTransitions
+		{
+			get => Settings.GlobalSettings.GetBoolValue("Action.KeepPathTransitions", true);
+			set => Settings.GlobalSettings.SetValue("Action.KeepPathTransitions", value);
+		}
 		public ShowPropertyPath(Path path, IFrame frame) : base(frame)
 		{
 			this.path = path;
@@ -67,6 +85,8 @@ namespace CADability.UserInterface
 		private void InitSubEntries()
 		{
 			ArrayList gp = new ArrayList();
+			if (CreateParametricPath() != null) gp.Add(new BooleanProperty(this, nameof(KeepTransitions), "Path.KeepTransitions", "YesNo.Values"));
+			vertices = new GeoPointProperty[path.CurveCount + 1];
 			// wenn der Pfad zu viele Eckpunkte hat, gibts Probleme mit der WindowHandles
 			for (int i = 0; i <= path.CurveCount; ++i) // mit Endpunkt
 			{
@@ -88,6 +108,7 @@ namespace CADability.UserInterface
 					vertex.PrependContextMenu = MenuResource.LoadMenuDefinition("MenuId.Path.Vertex", false, new VertexCommandHandler(this, i));
 				}
 
+				vertices[i] = vertex;
 				gp.Add(vertex);
 			}
 			area = new DoubleProperty(Frame,"Path.Area");
@@ -104,8 +125,23 @@ namespace CADability.UserInterface
 			attributeProperties = path.GetAttributeProperties(Frame);
 		}
 
+		/// <summary>
+		/// Returns null, if the path doesn't only consist of lines and circular arcs in a common plane
+		/// </summary>
+		private ParametricPath CreateParametricPath()
+		{
+			ParametricPath res = ParametricPath.Create((Path)path.Clone()); // a clone, because the path will be modified
+			return res != null && res.Count == path.CurveCount ? res : null; // the indices are different when the path contains polylines
+		}
+		private void VertexModificationDone()
+		{
+			modifiedVertex = (-1, null);
+			isDragging = false;
+			VertexModifiedEvent?.Invoke(path);
+		}
 		void OnVertexStateChanged(IPropertyEntry sender, StateChangedArgs args)
 		{
+			if (args.EventState == StateChangedArgs.State.EditEnded) VertexModificationDone();
 			if (HotspotChangedEvent != null)
 			{
 				GeoPointProperty vertexProperty = null;
@@ -127,6 +163,12 @@ namespace CADability.UserInterface
 		private void PathDidChange(IGeoObject sender, GeoObjectChange change)
 		{
 			area.Refresh();
+			length.Refresh();
+			if (!isSettingVertex) modifiedVertex = (-1, null); // changed by something else, e.g. undo
+			for (int i = 0; i < vertices.Length; i++)
+			{   // the edited vertex refreshes itself
+				if (i != modifiedVertex.index) vertices[i].GeoPointChanged();
+			}
 		}
 		public override void Opened(bool isOpen)
 		{
@@ -196,8 +238,34 @@ namespace CADability.UserInterface
 
 		#endregion
 		
+		/// <summary>
+		/// Moves the vertex and preserves the tangential and perpendicular connections
+		/// </summary>
+		/// <returns>false, if this kind of path is not supported</returns>
+		private bool MoveVertexKeepingTransitions(int index, GeoPoint p)
+		{
+			if (modifiedVertex.index != index || modifiedVertex.original == null) modifiedVertex = (index, CreateParametricPath());
+			if (modifiedVertex.original == null) return false;
+			Path modified = modifiedVertex.original.MoveVertex(index, p);
+			// Not possible: when dragging, the last valid path remains. When typing, the last valid path may stem from an incomplete number
+			if (modified == null && !isDragging) modified = modifiedVertex.original.Path;
+			if (modified != null)
+			{
+				isSettingVertex = true;
+				try
+				{
+					path.CopyGeometry(modified);
+				}
+				finally
+				{
+					isSettingVertex = false;
+				}
+			}
+			return true;
+		}
 		private void OnSetVertexPoint(int indexStartPoint, GeoPoint p)
 		{
+			if (KeepTransitions && MoveVertexKeepingTransitions(indexStartPoint, p)) return;
 			GeoPoint[] vtx = path.Vertices;
 			if (indexStartPoint == 0)
 			{
@@ -253,7 +321,10 @@ namespace CADability.UserInterface
 		}
 		private void ModifyVertexWithMouse(IPropertyEntry sender, bool startModifying)
 		{
+			modifiedVertex = (-1, null);
+			isDragging = true;
 			GeneralGeoPointAction gpa = new GeneralGeoPointAction(sender as GeoPointProperty, path);
+			gpa.ActionDoneEvent += a => VertexModificationDone();
 			Frame.SetAction(gpa);
 		}
 		#region ICommandHandler Members

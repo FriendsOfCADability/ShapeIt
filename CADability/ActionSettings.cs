@@ -44,6 +44,12 @@ namespace CADability
                 popProperties.BooleanValue = true;
                 AddSetting("KeepStyle", popProperties);
             }
+            if (!this.ContainsSetting("KeepPathTransitions"))
+            {
+                BooleanProperty keepPathTransitions = new BooleanProperty("Path.KeepTransitions", "YesNo.Values", "KeepPathTransitions");
+                keepPathTransitions.BooleanValue = true;
+                AddSetting("KeepPathTransitions", keepPathTransitions);
+            }
         }
         /// <summary>
         /// Constructor required by deserialization

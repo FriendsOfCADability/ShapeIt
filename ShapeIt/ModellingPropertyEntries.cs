@@ -820,7 +820,7 @@ namespace ShapeIt
             // singlePick: the objects were picked by a single click (not a rectangle, not programmatically),
             // pickArea is then the click position, which the MCP server reports as the picked point.
             ++selectionVersion;
-            shownPathCurve = (null, -1, GeoPoint.Invalid, null);
+            shownPathCurve = (null, -1, GeoPoint.Invalid, null, 0);
             if (singlePick && pickArea != null)
             {
                 lastClickPickArea = pickArea;
@@ -1938,7 +1938,7 @@ namespace ShapeIt
             lastClickPickArea = null;
             lastClickObjects = new List<IGeoObject>();
             ++selectionVersion;
-            shownPathCurve = (null, -1, GeoPoint.Invalid, null);
+            shownPathCurve = (null, -1, GeoPoint.Invalid, null, 0);
             activeHotspots.Clear();
             feedback.hotSpots.Clear();
             feedback.Clear();
@@ -1970,7 +1970,12 @@ namespace ShapeIt
                 IPropertyEntry curveProperties = (curve as IGeoObject).GetShowProperties(cadFrame);
                 curveProperties.Label = StringTable.GetString("Object.Properties", StringTable.Category.label);
                 if (curveProperties is IDisplayHotSpots dh) dh.HotspotChangedEvent += HotspotChanged;
-                if (curve is Path modelPath) curveMenus.Add(GetPathModificationProperties(modelPath, vw));
+                if (curve is Path modelPath)
+                {
+                    List<IPropertyEntry> pathEntries = GetPathModificationProperties(modelPath, vw);
+                    curveMenus.Add(pathEntries);
+                    if (curveProperties is ShowPropertyPath showPropertyPath) showPropertyPath.VertexModifiedEvent += p => UpdatePathEntries(p, pathEntries);
+                }
                 curveMenus.Add(curveProperties);
             }
             if (curve.IsClosed && curve.GetPlanarState() == PlanarState.Planar)
@@ -2109,7 +2114,7 @@ namespace ShapeIt
         }
 
         private (Path? path, int index, GeoPoint touchingPoint) modifiedPathCurve = (null, -1, GeoPoint.Invalid); // the clicked curve of a path, which has just been modified
-        private (Path? path, int index, GeoPoint touchingPoint, IView? view) shownPathCurve = (null, -1, GeoPoint.Invalid, null); // the curve of a path, whose modification entries are shown
+        private (Path? path, int index, GeoPoint touchingPoint, IView? view, int curveCount) shownPathCurve = (null, -1, GeoPoint.Invalid, null, 0); // the curve of a path, whose modification entries are shown
 
         /// <summary>
         /// The path has changed: shows the entries for the same curve of the path with the new values.
@@ -2128,12 +2133,57 @@ namespace ShapeIt
         }
 
         /// <summary>
+        /// The number of curves of the path has changed: shows the entries for the curve, which is closest to the point
+        /// </summary>
+        private void ShowModifiedPath(Path path, GeoPoint closeTo, IView vw)
+        {
+            int index = ParametricPath.Create(path) is ParametricPath current && closeTo.IsValid ? PathFeedback.ClosestCurve(current, closeTo) : -1;
+            ShowModifiedPath(path, index, closeTo, vw);
+        }
+
+        /// <summary>
         /// Undo and redo change the geometry of a path, but keep the object and hence the selection: update the values in the entries.
         /// </summary>
         private void UpdatePathEntriesAfterUndo()
         {
-            (Path? path, int index, GeoPoint touchingPoint, IView? vw) = shownPathCurve;
-            if (path != null && vw != null && path.Owner is Model) ShowModifiedPath(path, index, touchingPoint, vw);
+            (Path? path, int index, GeoPoint touchingPoint, IView? vw, int curveCount) = shownPathCurve;
+            if (path == null || vw == null || !(path.Owner is Model)) return;
+            // the index has no meaning, when curves have been inserted or removed
+            if (ParametricPath.Create(path) is ParametricPath current && current.Count != curveCount) ShowModifiedPath(path, touchingPoint, vw);
+            else ShowModifiedPath(path, index, touchingPoint, vw);
+        }
+
+        /// <summary>
+        /// A vertex of the path has been moved: update the values in the existing entries. The entries are not replaced, because
+        /// this is called while the user works with the coordinates of the vertices in the same list.
+        /// </summary>
+        private void UpdatePathEntries(Path path, List<IPropertyEntry> entries)
+        {
+            (Path? shownPath, int index, GeoPoint touchingPoint, IView? vw, _) = shownPathCurve;
+            if (shownPath != path || vw == null) return;
+            PickArea? savedPickArea = lastClickPickArea;
+            List<IPropertyEntry> updated;
+            try
+            {
+                lastClickPickArea = null; // the curve might no longer be there
+                modifiedPathCurve = (path, index, touchingPoint);
+                updated = GetPathModificationProperties(path, vw);
+            }
+            finally
+            {
+                lastClickPickArea = savedPickArea;
+                modifiedPathCurve = (null, -1, GeoPoint.Invalid);
+            }
+            foreach (IGrouping<string, DirectMenuEntry> sameKind in entries.OfType<DirectMenuEntry>().GroupBy(e => e.ResourceId))
+            {
+                foreach ((DirectMenuEntry entry, DirectMenuEntry update) in sameKind.Zip(updated.OfType<DirectMenuEntry>().Where(e => e.ResourceId == sameKind.Key)))
+                {
+                    entry.LabelText = update.LabelText;
+                    entry.IsSelected = update.IsSelected;
+                    entry.ExecuteMenu = update.ExecuteMenu;
+                    propertyPage?.Refresh(entry);
+                }
+            }
         }
 
         /// <summary>
@@ -2150,9 +2200,9 @@ namespace ShapeIt
             if (lastClickPickArea != null) index = PathFeedback.CurveUnderCursor(parametricPath, lastClickPickArea, out touchingPoint);
             else if (modifiedPathCurve.index < parametricPath.Count) (_, index, touchingPoint) = modifiedPathCurve;
             if (index < 0) return res;
-            shownPathCurve = (path, index, touchingPoint, vw);
+            shownPathCurve = (path, index, touchingPoint, vw, parametricPath.Count);
 
-            void AddEntry(string resourceId, string label, System.Action showFeedback, Func<ParametricPath, ConstructAction?> createAction)
+            void AddMenu(string resourceId, string label, System.Action showFeedback, Func<ParametricPath, IFrame, bool> execute)
             {
                 DirectMenuEntry entry = new DirectMenuEntry(resourceId);
                 entry.LabelText = label;
@@ -2168,13 +2218,24 @@ namespace ShapeIt
                     // the path may have been modified since the entries were created, e.g. by its properties
                     ParametricPath current = ParametricPath.Create(path);
                     if (current == null || current.Count != parametricPath.Count) return false;
-                    ConstructAction? action = createAction(current);
-                    if (action == null) return false;
-                    action.ActionDoneEvent += (ConstructAction ca, bool success) => ShowModifiedPath(path, index, touchingPoint, vw);
-                    frame.SetAction(action);
-                    return true;
+                    return execute(current, frame);
                 };
                 res.Add(entry);
+            }
+            void AddActionEntry(string resourceId, string label, System.Action showFeedback, Func<ParametricPath, ConstructAction?> createAction, System.Action<bool> done)
+            {
+                AddMenu(resourceId, label, showFeedback, (current, frame) =>
+                {
+                    ConstructAction? action = createAction(current);
+                    if (action == null) return false;
+                    action.ActionDoneEvent += (ConstructAction ca, bool success) => done(success);
+                    frame.SetAction(action);
+                    return true;
+                });
+            }
+            void AddEntry(string resourceId, string label, System.Action showFeedback, Func<ParametricPath, ConstructAction?> createAction)
+            {
+                AddActionEntry(resourceId, label, showFeedback, createAction, success => ShowModifiedPath(path, index, touchingPoint, vw));
             }
             string Format(double value) => value.ToString("f" + cadFrame.GetIntSetting("Formatting.Coordinate.Digits", 3));
 
@@ -2237,6 +2298,56 @@ namespace ShapeIt
                 {
                     if (parametricPath.CanModifyRadius(sameRadius, preferCenter, out _)) AddRadiusEntry("MenuId.Path.SameRadii", sameRadius, preferCenter);
                     else if (parametricPath.CanModifyRadius(sameRadius, !preferCenter, out _)) AddRadiusEntry("MenuId.Path.SameRadii", sameRadius, !preferCenter);
+                }
+            }
+
+            void AddCornerEntry(string resourceId, int[] corners, bool round)
+            {
+                // when a single corner is modified, the new arc or line is closest to it. Must be evaluated here, because the action modifies the path
+                GeoPoint closeTo = corners.Length == 1 ? parametricPath.GetCornerPoint(corners[0]) : touchingPoint;
+                AddActionEntry(resourceId, StringTable.GetFormattedString(resourceId, corners.Length),
+                    () => feedback.FrontFaces.AddRange(PathFeedback.CornerMarks(parametricPath, corners, vw)),
+                    current => new PathCornerAction(path, current, corners, round),
+                    success => ShowModifiedPath(path, closeTo, vw));
+            }
+            int corner = parametricPath.GetClosestCorner(index, touchingPoint);
+            int[] allCorners = parametricPath.GetCorners();
+            if (corner >= 0)
+            {
+                AddCornerEntry("MenuId.Path.RoundCorner", new[] { corner }, true);
+                AddCornerEntry("MenuId.Path.ChamferCorner", new[] { corner }, false);
+                if (allCorners.Length > 1)
+                {
+                    AddCornerEntry("MenuId.Path.RoundAllCorners", allCorners, true);
+                    AddCornerEntry("MenuId.Path.ChamferAllCorners", allCorners, false);
+                }
+            }
+
+            void AddRemoveEntry(string resourceId, string label, int[] curves)
+            {
+                AddMenu(resourceId, label, () => feedback.FrontFaces.AddRange(PathFeedback.Curves(parametricPath, curves)), (current, frame) =>
+                {
+                    Path result = current.RemoveCurves(curves);
+                    if (result == null) return false;
+                    using (frame.Project.Undo.UndoFrame)
+                    {
+                        path.CopyGeometry(result);
+                    }
+                    ShowModifiedPath(path, touchingPoint, vw);
+                    return true;
+                });
+            }
+            int[] removable = parametricPath.GetRemovableCurves(index);
+            if (removable.Length > 0)
+            {
+                bool isArc = parametricPath.Path.Curve(index) is Ellipse;
+                string removeId = isArc ? "MenuId.Path.RemoveRounding" : "MenuId.Path.RemoveChamfer";
+                AddRemoveEntry(removeId, StringTable.GetString(removeId), removable);
+                int[] sameKind = parametricPath.GetSameRemovableCurves(index, out int number);
+                if (number > 1 && parametricPath.RemoveCurves(sameKind) != null)
+                {
+                    removeId = isArc ? "MenuId.Path.RemoveSameRoundings" : "MenuId.Path.RemoveSameChamfers";
+                    AddRemoveEntry(removeId, StringTable.GetFormattedString(removeId, number, Format(parametricPath.Path.Curve(index) is Ellipse e ? e.MajorRadius : parametricPath.Path.Curve(index).Length)), sameKind);
                 }
             }
 
