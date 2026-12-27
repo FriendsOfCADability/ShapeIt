@@ -475,7 +475,8 @@ namespace CADability
         }
 
         /// <summary>
-        /// Modifies the radius of one or more arcs.
+        /// Modifies the radius of one or more arcs. If an arc is a bend of a band (see <see cref="GetBand"/>), the opposite arc is modified by the same
+        /// amount, so that the width of the band is preserved, see <see cref="GetCoupledArcs"/>.
         /// </summary>
         /// <param name="arcs">Indices of the arcs</param>
         /// <param name="radius">The new radius for all these arcs</param>
@@ -486,10 +487,17 @@ namespace CADability
         {
             HashSet<int> toModify = new HashSet<int>(arcs);
             if (toModify.Count == 0 || toModify.Any(i => !isArc[i]) || !(radius > Precision.eps) || double.IsInfinity(radius)) return null;
+            Dictionary<int, double> newRadius = toModify.ToDictionary(i => i, i => radius / size);
+            foreach (KeyValuePair<int, int> coupled in FindCoupledArcs(toModify))
+            {
+                newRadius[coupled.Key] = original[3 * coupled.Key + 2] + radius / size - original[3 * coupled.Value + 2];
+                if (newRadius[coupled.Key] * size < Precision.eps) return null;
+                toModify.Add(coupled.Key);
+            }
             Dictionary<int, double> targets = new Dictionary<int, double>();
             foreach (int i in toModify)
             {
-                targets[3 * i + 2] = radius / size;
+                targets[3 * i + 2] = newRadius[i];
                 if (keepCenter)
                 {
                     targets[3 * i] = original[3 * i];
@@ -497,6 +505,390 @@ namespace CADability
                 }
             }
             return Modify(toModify, targets);
+        }
+
+        /// <summary>
+        /// The arcs, which are modified together with the provided arcs by <see cref="ModifyRadius"/>: the opposite arcs of the bends of a band
+        /// and the adjoining parts of the same circles. The provided arcs are not contained in the result.
+        /// </summary>
+        public int[] GetCoupledArcs(IEnumerable<int> arcs)
+        {
+            return FindCoupledArcs(new HashSet<int>(arcs)).Keys.ToArray();
+        }
+
+        /// <summary>The key is the coupled arc, the value is the arc, to which it is coupled</summary>
+        private Dictionary<int, int> FindCoupledArcs(HashSet<int> arcs)
+        {
+            Dictionary<int, int> res = new Dictionary<int, int>();
+            foreach (int arc in arcs)
+            {
+                List<int> segment = GetSegment(arc);
+                IEnumerable<int> coupled = segment;
+                Band band = GetBand(arc, GeoPoint.Invalid);
+                // a sector of a ring is not a bend, its two radii are independent
+                if (band != null && band.Second.Length > segment.Count) coupled = coupled.Concat(band.First.Where(i => TryGetOffset(arc, i, out double left)
+                    && Math.Abs(Math.Abs(left) * size - band.Width) < 1e-5 * size));
+                foreach (int i in coupled) if (!arcs.Contains(i)) res[i] = arc;
+            }
+            return res;
+        }
+        #endregion
+
+        #region bands
+        /// <summary>
+        /// A part of the path, where two sides run in a constant distance: parallel lines and concentric arcs, which are tangentially
+        /// connected, see <see cref="GetBand(int, GeoPoint)"/>
+        /// </summary>
+        public class Band
+        {
+            /// <summary>The curves of the opposite side</summary>
+            public int[] First { get; internal set; }
+            /// <summary>The curves of the side, which contains the selected curve</summary>
+            public int[] Second { get; internal set; }
+            /// <summary>The current width</summary>
+            public double Width { get; internal set; }
+            /// <summary>A point on the first side, opposite to <see cref="SecondPoint"/></summary>
+            public GeoPoint FirstPoint { get; internal set; }
+            /// <summary>A point on the selected curve</summary>
+            public GeoPoint SecondPoint { get; internal set; }
+            internal double Side; // +1: the other side is to the left of each curve, -1: to the right
+            internal List<(int arc, bool secondAtStart)> Caps = new List<(int arc, bool secondAtStart)>(); // half circles at the ends
+        }
+
+        /// <summary>
+        /// A position, where the path can be extended like a telescope, see <see cref="GetTelescope(int, GeoPoint)"/>
+        /// </summary>
+        public class Telescope
+        {
+            /// <summary>The selected line or arc, its length or angle is modified</summary>
+            public int Index { get; internal set; }
+            /// <summary>The opposite line or arc, which is modified by the same amount, -1 for a simple open path</summary>
+            public int Opposite { get; internal set; }
+            /// <summary>false: two parallel lines are extended, true: the angle of two concentric arcs is modified</summary>
+            public bool IsBend { get; internal set; }
+            /// <summary>The selected curve together with the adjoining parts of the same line or circle</summary>
+            public int[] Segment { get; internal set; }
+            /// <summary>The length or the angle of <see cref="Segment"/></summary>
+            public double Value { get; internal set; }
+            /// <summary>The curves of the part, which stays fixed with <see cref="DistanceMode.MoveSecond"/></summary>
+            public int[] First { get; internal set; }
+            /// <summary>The curves of the part, which moves with <see cref="DistanceMode.MoveSecond"/>, this is the shorter part</summary>
+            public int[] Second { get; internal set; }
+            /// <summary>true: <see cref="Second"/> follows the end of the selected curve, false: it precedes its start</summary>
+            public bool SecondAtEnd { get; internal set; }
+        }
+
+        private int Previous(int i) => (i + count - 1) % count;
+
+        /// <summary>Is there a tangential connection without reversal to the following curve?</summary>
+        private bool IsSmooth(int i)
+        {
+            return i < joints.Length && joints[i] == Joint.Tangential && DirectionAt(i, true) * DirectionAt(Next(i), false) > 0;
+        }
+
+        /// <summary>Is the following curve a part of the same line or circle?</summary>
+        private bool IsContinued(int i)
+        {
+            int j = Next(i);
+            return i != j && IsSmooth(i) && isArc[i] == isArc[j] && (!isArc[i] || (jointSide[i] == 0 && sweep[i] * sweep[j] > 0));
+        }
+
+        /// <summary>The curve together with the adjoining parts of the same line or circle in the order of the path</summary>
+        private List<int> GetSegment(int i)
+        {
+            List<int> res = new List<int> { i };
+            while (res.Count < count && IsContinued(res[res.Count - 1])) res.Add(Next(res[res.Count - 1]));
+            while (res.Count < count && (closed || res[0] > 0) && IsContinued(Previous(res[0]))) res.Insert(0, Previous(res[0]));
+            return res;
+        }
+
+        /// <summary>
+        /// Checks whether j is an offset curve of i with the opposite orientation (two parallel lines or two concentric arcs).
+        /// </summary>
+        /// <param name="left">Distance from i to j, positive if j is on the left side of i. The same value holds for i relative to j</param>
+        private bool TryGetOffset(int i, int j, out double left)
+        {
+            left = 0.0;
+            if (i == j || isArc[i] != isArc[j]) return false;
+            if (isArc[i])
+            {
+                if (sweep[i] * sweep[j] > 0 || (Center(original, i) | Center(original, j)) > 1e-5) return false;
+                left = Math.Sign(sweep[i]) * (original[3 * i + 2] - original[3 * j + 2]);
+            }
+            else
+            {
+                if (Math.Abs(Normal(original, i) * Direction(original, j)) > angularPrecision || Direction(original, i) * Direction(original, j) > 0) return false;
+                left = Normal(original, i) * (reference[j] - reference[i]);
+            }
+            return Math.Abs(left) * size > Precision.eps;
+        }
+
+        /// <summary>+1: the inside of the closed path is on the left side of the curves, -1: on the right side, 0: not closed</summary>
+        private int InteriorSide()
+        {
+            if (!closed) return 0;
+            double area = 0.0;
+            for (int i = 0; i < count; i++)
+            {
+                area += startPoint[i].x * endPoint[i].y - startPoint[i].y * endPoint[i].x;
+                if (isArc[i]) area += original[3 * i + 2] * original[3 * i + 2] * (sweep[i] - Math.Sin(sweep[i]));
+            }
+            return Math.Sign(area);
+        }
+
+        /// <summary>
+        /// Finds the curve opposite to the provided curve: a parallel line or concentric arc on the inner side of the path with no other curve in between.
+        /// </summary>
+        /// <param name="point">The preferred position on the curve. If there is no opposite curve at this position, the closest position is used</param>
+        /// <param name="left">Distance to the opposite curve, see <see cref="TryGetOffset"/></param>
+        /// <param name="onCurve">The position on the curve</param>
+        /// <param name="onOpposite">The position on the opposite curve</param>
+        /// <returns>The index of the opposite curve or -1</returns>
+        private int FindOpposite(int i, GeoPoint point, out double left, out GeoPoint2D onCurve, out GeoPoint2D onOpposite)
+        {
+            left = 0.0;
+            onCurve = onOpposite = startPoint[i];
+            int found = -1, interior = InteriorSide();
+            double bestShift = double.MaxValue;
+            // the position on the curve: distance from the start point of a line or (positive) angle from the start of an arc
+            double length = isArc[i] ? Math.Abs(sweep[i]) : startPoint[i] | endPoint[i];
+            double position = point.IsValid ? PositionOnCurve(i, Normalize(point)) : 0.5 * length;
+            if (isArc[i] && position > length) position = position - length < 2 * Math.PI - position ? length : 0.0;
+            for (int j = 0; j < count; j++)
+            {
+                if (!TryGetOffset(i, j, out double offset) || (interior != 0 && Math.Sign(offset) != interior)) continue;
+                double from = PositionOnCurve(i, endPoint[j]), to = isArc[i] ? from + Math.Abs(sweep[j]) : PositionOnCurve(i, startPoint[j]);
+                if (isArc[i] && from >= length) { from -= 2 * Math.PI; to -= 2 * Math.PI; }
+                from = Math.Max(from, 0.0);
+                to = Math.Min(to, length);
+                if (to - from < 1e-6) continue; // not opposite
+                double margin = 0.01 * (to - from);
+                double use = Math.Max(from + margin, Math.Min(to - margin, position));
+                double shift = position >= from && position <= to ? 0.0 : Math.Abs(use - position) * (isArc[i] ? original[3 * i + 2] : 1.0);
+                if (shift > bestShift || (shift == bestShift && Math.Abs(offset) >= Math.Abs(left))) continue;
+                GeoPoint2D p1 = PointAtPosition(i, use, 0.0), p2 = PointAtPosition(i, use, offset);
+                Line2D connection = new Line2D(p1, p2);
+                bool obstructed = false;
+                for (int k = 0; k < count && !obstructed; k++)
+                {
+                    if (k == i || k == j) continue;
+                    ICurve2D curve = OriginalCurve2D(k);
+                    obstructed = curve.Intersect(connection).Any(ip => curve.IsParameterOnCurve(ip.par1) && ip.par2 > 1e-6 && ip.par2 < 1 - 1e-6);
+                }
+                if (obstructed) continue;
+                found = j;
+                bestShift = shift;
+                left = offset;
+                onCurve = p1;
+                onOpposite = p2;
+            }
+            return found;
+        }
+
+        private double PositionOnCurve(int i, GeoPoint2D p)
+        {
+            if (!isArc[i]) return (p - startPoint[i]) * Direction(original, i);
+            GeoVector2D toStart = startPoint[i] - Center(original, i), toPoint = p - Center(original, i);
+            double res = PositiveAngle(Math.Sign(sweep[i]) * (Math.Atan2(toPoint.y, toPoint.x) - Math.Atan2(toStart.y, toStart.x)));
+            return res > 2 * Math.PI - 1e-9 ? 0.0 : res;
+        }
+
+        private GeoPoint2D PointAtPosition(int i, double position, double left)
+        {
+            if (!isArc[i]) return startPoint[i] + position * Direction(original, i) + left * Normal(original, i);
+            GeoVector2D toStart = startPoint[i] - Center(original, i);
+            double angle = Math.Atan2(toStart.y, toStart.x) + Math.Sign(sweep[i]) * position;
+            return Center(original, i) + (original[3 * i + 2] - Math.Sign(sweep[i]) * left) * new GeoVector2D(Math.Cos(angle), Math.Sin(angle));
+        }
+
+        /// <summary>
+        /// Finds the band, one side of which contains the provided curve. It extends over all tangentially connected curves, which have an opposite curve in
+        /// the same distance. The band may end with half circles. Returns null, if there is no such band or if it only consists of two parallel lines,
+        /// in this case use <see cref="ModifyDistance"/>.
+        /// </summary>
+        /// <param name="index">Index of the curve</param>
+        /// <param name="point">The point, where the curve was selected (may be invalid)</param>
+        public Band GetBand(int index, GeoPoint point)
+        {
+            int opposite = FindOpposite(index, point, out double left, out GeoPoint2D onCurve, out GeoPoint2D onOpposite);
+            if (opposite < 0) return null;
+            List<int> second = GetSegment(index), first = GetSegment(opposite);
+            if (second.Intersect(first).Any()) return null;
+            Band res = new Band { Width = Math.Abs(left) * size, Side = Math.Sign(left), FirstPoint = ToGlobal(onOpposite), SecondPoint = ToGlobal(onCurve) };
+            HashSet<int> used = new HashSet<int>(second.Concat(first));
+            int secondStart = second[0], secondEnd = second[second.Count - 1], firstStart = first[0], firstEnd = first[first.Count - 1];
+            foreach (bool forward in new[] { true, false })
+            {
+                int s = forward ? secondEnd : secondStart, f = forward ? firstStart : firstEnd;
+                while (true)
+                {   // the two sides have opposite directions
+                    if (!(forward ? closed || (s < count - 1 && f > 0) : closed || (s > 0 && f < count - 1))) break;
+                    if (!(forward ? IsSmooth(s) && IsSmooth(Previous(f)) : IsSmooth(Previous(s)) && IsSmooth(f))) break;
+                    int s1 = forward ? Next(s) : Previous(s), f1 = forward ? Previous(f) : Next(f);
+                    if (used.Contains(s1) || used.Contains(f1)) break;
+                    if (s1 == f1)
+                    {
+                        if (isArc[s1] && Math.Abs(2 * original[3 * s1 + 2] - Math.Abs(left)) < 1e-5) res.Caps.Add((s1, forward));
+                        break;
+                    }
+                    if (!TryGetOffset(s1, f1, out double offset) || Math.Abs(offset - left) > 1e-5) break;
+                    List<int> segment1 = GetSegment(s1), segment2 = GetSegment(f1);
+                    if (segment1.Intersect(segment2).Any() || segment1.Concat(segment2).Any(i => used.Contains(i))) break;
+                    second.AddRange(segment1);
+                    first.AddRange(segment2);
+                    used.UnionWith(segment1);
+                    used.UnionWith(segment2);
+                    s = forward ? segment1[segment1.Count - 1] : segment1[0];
+                    f = forward ? segment2[0] : segment2[segment2.Count - 1];
+                }
+            }
+            if (!second.Any(i => isArc[i])) return null;
+            res.First = first.ToArray();
+            res.Second = second.ToArray();
+            if (ModifyBandWidth(res, 1.001 * res.Width, DistanceMode.Symmetric) == null && ModifyBandWidth(res, 0.999 * res.Width, DistanceMode.Symmetric) == null) return null;
+            return res;
+        }
+
+        /// <summary>
+        /// Modifies the width of a band. The bends remain concentric, i.e. the radii of the arcs are modified.
+        /// </summary>
+        /// <param name="band">The band from <see cref="GetBand"/> of this object</param>
+        /// <param name="width">The new width</param>
+        /// <param name="mode">Which side moves, <see cref="DistanceMode.Symmetric"/> preserves the center line</param>
+        /// <returns>The modified path or null, if not possible</returns>
+        public Path ModifyBandWidth(Band band, double width, DistanceMode mode = DistanceMode.Symmetric)
+        {
+            if (!(width > Precision.eps) || double.IsInfinity(width)) return null;
+            double difference = (width - band.Width) / size;
+            double moveSecond = difference * (mode == DistanceMode.MoveSecond ? 1.0 : mode == DistanceMode.Symmetric ? 0.5 : 0.0);
+            double moveFirst = difference - moveSecond;
+            Dictionary<int, double> targets = new Dictionary<int, double>();
+            void Offset(int[] curves, double outward)
+            {
+                foreach (int i in curves)
+                {
+                    for (int k = 0; k < 3; k++) targets[3 * i + k] = original[3 * i + k];
+                    if (isArc[i]) targets[3 * i + 2] += Math.Sign(sweep[i]) * band.Side * outward;
+                    else targets[3 * i + 1] -= band.Side * outward;
+                }
+            }
+            Offset(band.First, moveFirst);
+            Offset(band.Second, moveSecond);
+            foreach ((int arc, bool secondAtStart) in band.Caps)
+            {
+                GeoVector2D toSecond = (secondAtStart ? startPoint[arc] : endPoint[arc]) - Center(original, arc);
+                GeoVector2D move = (0.5 * (moveSecond - moveFirst) / toSecond.Length) * toSecond;
+                targets[3 * arc] = original[3 * arc] + move.x;
+                targets[3 * arc + 1] = original[3 * arc + 1] + move.y;
+                targets[3 * arc + 2] = original[3 * arc + 2] + 0.5 * difference;
+            }
+            // an arc must not turn inside out
+            if (targets.Any(kv => kv.Key % 3 == 2 && isArc[kv.Key / 3] && kv.Value * size < Precision.eps)) return null;
+            return Modify(new HashSet<int>(targets.Keys.Select(v => v / 3)), targets);
+        }
+
+        /// <summary>
+        /// Checks whether the path can be extended or shortened like a telescope at the provided position: the path is cut perpendicular to the
+        /// curve through the opposite curve and the two parts are moved apart. If the curve is an arc, one part is rotated
+        /// around its center instead. An open path without an opposite curve is only cut at the provided curve.
+        /// </summary>
+        /// <param name="index">Index of the curve</param>
+        /// <param name="point">The point, where the curve was selected (may be invalid)</param>
+        /// <returns>The description of the modification or null, if not possible</returns>
+        public Telescope GetTelescope(int index, GeoPoint point)
+        {
+            int opposite = FindOpposite(index, point, out _, out _, out _);
+            if (opposite < 0 && closed) return null;
+            List<int> after = new List<int>(), before = new List<int>();
+            if (opposite < 0)
+            {
+                after.AddRange(Enumerable.Range(index + 1, count - index - 1));
+                before.AddRange(Enumerable.Range(0, index));
+            }
+            else
+            {
+                for (int i = Next(index); i != opposite; i = Next(i)) after.Add(i);
+                for (int i = Next(opposite); i != index; i = Next(i)) before.Add(i);
+                if (after.Count == 0 || before.Count == 0) return null;
+            }
+            bool secondAtEnd = after.Sum(i => path.Curve(i).Length) <= before.Sum(i => path.Curve(i).Length);
+            int[] segment = GetSegment(index).ToArray();
+            Telescope res = new Telescope
+            {
+                Index = index,
+                Opposite = opposite,
+                IsBend = isArc[index],
+                Segment = segment,
+                Value = isArc[index] ? segment.Sum(i => Math.Abs(sweep[i])) : segment.Sum(i => path.Curve(i).Length),
+                First = (secondAtEnd ? before : after).ToArray(),
+                Second = (secondAtEnd ? after : before).ToArray(),
+                SecondAtEnd = secondAtEnd
+            };
+            if (ModifyTelescope(res, 1.001 * res.Value) == null && ModifyTelescope(res, 0.999 * res.Value) == null) return null;
+            return res;
+        }
+
+        /// <summary>
+        /// Extends or shortens the path like a telescope. All curves except the two, which are cut, keep their shape.
+        /// </summary>
+        /// <param name="telescope">The result of <see cref="GetTelescope"/> of this object</param>
+        /// <param name="value">The new value for <see cref="Telescope.Value"/>: a length or an angle in radians</param>
+        /// <param name="mode">Which part moves</param>
+        /// <returns>The modified path or null, if not possible</returns>
+        public Path ModifyTelescope(Telescope telescope, double value, DistanceMode mode = DistanceMode.MoveSecond)
+        {
+            if (!(value > 0) || double.IsInfinity(value) || (telescope.IsBend && value > 2 * Math.PI - 1e-6)) return null;
+            double difference = value - telescope.Value;
+            double secondPart = mode == DistanceMode.MoveSecond ? 1.0 : mode == DistanceMode.Symmetric ? 0.5 : 0.0;
+            double moveEnd = difference * (telescope.SecondAtEnd ? secondPart : 1.0 - secondPart), moveStart = moveEnd - difference;
+            int index = telescope.Index, opposite = telescope.Opposite;
+            ModOp Movement(double amount)
+            {
+                if (telescope.IsBend) return ModOp.Rotate(((Ellipse)path.Curve(index)).Center, plane.Normal, new SweepAngle(Math.Sign(sweep[index]) * amount));
+                return ModOp.Translate(amount * path.Curve(index).StartDirection.Normalized);
+            }
+            ModOp atEnd = Movement(moveEnd), atStart = Movement(moveStart);
+            ICurve[] curves = new ICurve[count];
+            foreach (int i in telescope.First.Concat(telescope.Second))
+            {
+                curves[i] = path.Curve(i).Clone();
+                bool followsEnd = telescope.SecondAtEnd == telescope.Second.Contains(i);
+                ((IGeoObject)curves[i]).Modify(followsEnd ? atEnd : atStart);
+            }
+            foreach (int i in new[] { index, opposite })
+            {
+                if (i < 0) continue;
+                curves[i] = path.Curve(i).Clone();
+                GeoPoint start = (i == index ? atStart : atEnd) * path.Curve(i).StartPoint, end = (i == index ? atEnd : atStart) * path.Curve(i).EndPoint;
+                if (curves[i] is Line line)
+                {
+                    if ((end - start) * path.Curve(i).StartDirection.Normalized < Precision.eps) return null;
+                    line.SetTwoPoints(start, end);
+                }
+                else
+                {
+                    double newSweep = Math.Abs(sweep[i]) + difference;
+                    if (newSweep * original[3 * i + 2] * size < Precision.eps || newSweep > 2 * Math.PI - 1e-6) return null;
+                    GeoVector2D toStart = Normalize(start) - Center(original, i);
+                    ((Ellipse)curves[i]).SetArcPlaneCenterRadiusAngles(plane, ((Ellipse)path.Curve(i)).Center, original[3 * i + 2] * size,
+                        Math.Atan2(toStart.y, toStart.x), Math.Sign(sweep[i]) * newSweep);
+                }
+            }
+            Path result = (Path)path.Clone(); // also clones the attributes
+            ICurve2D[] curves2d = Enumerable.Range(0, count).Select(i => NormalizedCurve2D(curves[i], i)).ToArray();
+            bool[] toCheck = Enumerable.Repeat(true, count).ToArray();
+            if (IsSelfIntersecting(curves2d, toCheck) && !IsSelfIntersecting(Enumerable.Range(0, count).Select(OriginalCurve2D).ToArray(), toCheck)) return null;
+            result.Set(curves);
+            return result;
+        }
+
+        /// <summary>The modified curve in the normalized coordinate system, i is the index of the original curve</summary>
+        private ICurve2D NormalizedCurve2D(ICurve curve, int i)
+        {
+            if (!(curve is Ellipse arc)) return new Line2D(Normalize(curve.StartPoint), Normalize(curve.EndPoint));
+            GeoPoint2D center = Normalize(arc.Center);
+            GeoVector2D toStart = Normalize(arc.StartPoint) - center;
+            return new Arc2D(center, original[3 * i + 2], new Angle(Math.Atan2(toStart.y, toStart.x)), new SweepAngle(Math.Sign(sweep[i]) * Math.Abs(arc.SweepParameter)));
         }
         #endregion
 

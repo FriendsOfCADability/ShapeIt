@@ -4,13 +4,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ArcDistance = CADability.ParametricPath.ArcDistance;
+using DistanceMode = CADability.ParametricPath.DistanceMode;
 using Path = CADability.GeoObject.Path;
 
 namespace ShapeIt
 {
     /// <summary>
     /// Dimension arrows and highlighted curves for the modification of a path, used by the menu entries and by the actions
-    /// <see cref="PathDistanceAction"/> and <see cref="PathRadiusAction"/>
+    /// <see cref="PathDistanceAction"/>, <see cref="PathRadiusAction"/> and <see cref="PathBandAction"/>
     /// </summary>
     internal static class PathFeedback
     {
@@ -42,6 +43,56 @@ namespace ShapeIt
         {
             Ellipse ellipse = (Ellipse)parametricPath.Path.Curve(arc);
             return FeedbackArrow.MakeRadiusArrow(ellipse.Center, ellipse.PointAt(0.5), vw);
+        }
+
+        private static FeedbackArrow.ArrowFlags MovingSides(bool firstMoves, bool secondMoves)
+        {
+            return (firstMoves ? FeedbackArrow.ArrowFlags.firstRed : FeedbackArrow.ArrowFlags.None) | (secondMoves ? FeedbackArrow.ArrowFlags.secondRed : FeedbackArrow.ArrowFlags.None);
+        }
+
+        /// <summary>
+        /// Shows the two sides of the band and the dimension of its width
+        /// </summary>
+        /// <param name="toShow">The original or the modified path</param>
+        /// <param name="band">The band in the original path</param>
+        public static void AddBand(Feedback feedback, ParametricPath toShow, ParametricPath.Band band, DistanceMode mode, IView vw)
+        {
+            feedback.FrontFaces.AddRange(Curves(toShow, band.Second));
+            feedback.BackFaces.AddRange(Curves(toShow, band.First));
+            ParametricPath.Band current = toShow.GetBand(band.Second[0], band.SecondPoint);
+            if (current == null) return;
+            GeoVector direction = (current.SecondPoint - current.FirstPoint).Normalized;
+            GeoVector side = toShow.Path.GetPlane().Normal ^ direction;
+            feedback.Arrows.AddRange(FeedbackArrow.MakePlanarLengthArrow(current.FirstPoint, current.SecondPoint, direction, side, current.SecondPoint, vw,
+                MovingSides(mode != DistanceMode.MoveSecond, mode != DistanceMode.MoveFirst)));
+        }
+
+        /// <summary>
+        /// Shows the moving part of the path and the dimension of the length or the angle
+        /// </summary>
+        /// <param name="toShow">The original or the modified path</param>
+        /// <param name="telescope">The position in the original path</param>
+        public static void AddTelescope(Feedback feedback, ParametricPath toShow, ParametricPath.Telescope telescope, DistanceMode mode, IView vw)
+        {
+            if (mode != DistanceMode.MoveFirst) feedback.FrontFaces.AddRange(Curves(toShow, telescope.Second));
+            if (mode != DistanceMode.MoveSecond) feedback.BackFaces.AddRange(Curves(toShow, telescope.First));
+            Path path = toShow.Path;
+            ICurve first = path.Curve(telescope.Segment[0]), last = path.Curve(telescope.Segment[telescope.Segment.Length - 1]);
+            bool endMoves = mode == DistanceMode.Symmetric || (mode == DistanceMode.MoveSecond) == telescope.SecondAtEnd;
+            bool startMoves = mode == DistanceMode.Symmetric || !endMoves;
+            if (first is Ellipse arc)
+            {
+                double sweep = telescope.Segment.Sum(i => Math.Abs(((Ellipse)path.Curve(i)).SweepParameter));
+                GeoVector normal = (arc.StartPoint - arc.Center) ^ arc.StartDirection;
+                feedback.Arrows.AddRange(FeedbackArrow.MakePlanarAngleArrow(arc.Center, arc.StartPoint, normal, sweep, vw, MovingSides(startMoves, endMoves)));
+            }
+            else
+            {
+                GeoVector direction = first.StartDirection.Normalized;
+                GeoVector side = path.GetPlane().Normal ^ direction;
+                if (telescope.Opposite >= 0 && (path.Curve(telescope.Opposite).StartPoint - first.StartPoint) * side > 0) side = -side; // outside of the band
+                feedback.Arrows.AddRange(FeedbackArrow.MakePlanarLengthArrow(first.StartPoint, last.EndPoint, direction, side, first.StartPoint, vw, MovingSides(startMoves, endMoves)));
+            }
         }
 
         /// <summary>Thick clones of some curves of the path</summary>

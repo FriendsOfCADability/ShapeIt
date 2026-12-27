@@ -807,4 +807,23 @@
 		<label>Radius</label>
 		<info>Der neue Radius</info>
 	</data>
+	<data name="MenuId.Path.BandWidth">
+		<label>Bandbreite: {0}</label>
+		<info>Die Breite des ganzen Bandes ändern, die Bögen bleiben konzentrisch</info>
+	</data>
+	<data name="MenuId.Path.Telescope">
+		<label>Teleskopartig verlängern, Länge: {0}</label>
+		<info>Den Pfad an dieser Stelle teleskopartig verlängern oder verkürzen</info>
+	</data>
+	<data name="MenuId.Path.BendAngle">
+		<label>Bogenwinkel: {0}°</label>
+		<info>Den Winkel des Bogens ändern, ein Teil des Pfades wird um den Mittelpunkt gedreht</info>
+	</data>
+	<data name="Constr.Path.Band">
+		<label>Band im Pfad ändern</label>
+	</data>
+	<data name="Path.Band.Angle">
+		<label>Bogenwinkel</label>
+		<info>Der neue Winkel des Bogens</info>
+	</data>
 </root>

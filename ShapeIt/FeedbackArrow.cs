@@ -293,6 +293,47 @@ namespace ShapeIt
             return res;
         }
 
+        /// <summary>
+        /// Creates the dimension of the angle of an arc: a concentric arc outside of it with arrows and the value in degrees
+        /// </summary>
+        /// <param name="center">Center of the arc</param>
+        /// <param name="startPoint">Start point of the arc</param>
+        /// <param name="normal">The arc is counterclockwise around this axis</param>
+        /// <param name="sweep">The (positive) angle</param>
+        public static GeoObjectList MakePlanarAngleArrow(GeoPoint center, GeoPoint startPoint, GeoVector normal, double sweep, IView vw, ArrowFlags flags = ArrowFlags.None)
+        {
+            Projection projection = vw.Projection;
+            GeoObjectList res = new GeoObjectList();
+            double arrowLength = projection.DeviceToWorldFactor * arrowSize;
+            GeoVector dirX = (startPoint - center).Normalized, dirY = (normal ^ dirX).Normalized;
+            double arcRadius = startPoint | center, radius = arcRadius + 5 * arrowLength;
+            GeoVector Radial(double angle) => Math.Cos(angle) * dirX + Math.Sin(angle) * dirY;
+            GeoVector Tangent(double angle) => -Math.Sin(angle) * dirX + Math.Cos(angle) * dirY;
+            Ellipse dimension = Ellipse.Construct();
+            dimension.SetArcPlaneCenterRadiusAngles(new Plane(center, dirX, dirY), center, radius, 0.0, sweep);
+            res.Add(dimension);
+            foreach (double angle in new[] { 0.0, sweep })
+            {
+                res.Add(Line.MakeLine(center + arcRadius * Radial(angle), center + (radius + arrowLength) * Radial(angle)));
+                bool atStart = angle == 0.0;
+                Face triangle = MakeSimpleTriangle(center + radius * Radial(angle), (atStart ? 1 : -1) * Tangent(angle), projection);
+                triangle.ColorDef = flags.HasFlag(atStart ? ArrowFlags.firstRed : ArrowFlags.secondRed) ? redParts : blackParts;
+                res.Add(triangle);
+            }
+            GeoVector middle = Radial(0.5 * sweep), txtDir = projection.ProjectionPlane.DirectionX;
+            Text txt = Text.Construct();
+            txt.SetDirections(txtDir, projection.ProjectionPlane.DirectionY);
+            txt.Location = center + (radius + 2 * arrowLength) * middle;
+            txt.Font = "Arial";
+            txt.Alignment = Text.AlignMode.Center;
+            txt.LineAlignment = middle * txtDir >= 0 ? Text.LineAlignMode.Left : Text.LineAlignMode.Right;
+            txt.TextSize = 2 * arrowLength;
+            txt.TextString = (sweep * 180 / Math.PI).ToString("f", numberFormatInfo) + "°";
+            res.Add(txt);
+            SetAttributes(res);
+            return res;
+        }
+
         public static GeoObjectList MakeArcArrow(Shell onThisShell, Axis axis, GeoVector fromHere, GeoVector toHere, IView vw, ArrowFlags flags = ArrowFlags.None)
         {
             GeoObjectList res = new GeoObjectList();

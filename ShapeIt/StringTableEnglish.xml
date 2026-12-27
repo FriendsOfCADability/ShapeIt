@@ -707,4 +707,23 @@
 		<label>Radius</label>
 		<info>The new radius</info>
 	</data>
+	<data name="MenuId.Path.BandWidth">
+		<label>Width of the band: {0}</label>
+		<info>Modify the width of the whole band, the arcs remain concentric</info>
+	</data>
+	<data name="MenuId.Path.Telescope">
+		<label>Extend like a telescope, length: {0}</label>
+		<info>Extend or shorten the path like a telescope at this position</info>
+	</data>
+	<data name="MenuId.Path.BendAngle">
+		<label>Angle of the bend: {0}°</label>
+		<info>Modify the angle of the arc, a part of the path is rotated around the center</info>
+	</data>
+	<data name="Constr.Path.Band">
+		<label>Modify the band in the path</label>
+	</data>
+	<data name="Path.Band.Angle">
+		<label>Angle of the bend</label>
+		<info>The new angle of the arc</info>
+	</data>
 </root>

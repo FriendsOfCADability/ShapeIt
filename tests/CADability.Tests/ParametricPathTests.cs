@@ -24,9 +24,9 @@ namespace CADability.Tests
         private const double BarWidth = 68.0105633802817 - 22.5;
         private const double SmallRadius = 7.514574374831979, BigRadius = 17.728452833493858;
 
-        private static Path ReadPath(int curveCount)
+        private static Path ReadPath(int curveCount, string name = "ParametricPath")
         {
-            string file = System.IO.Path.Combine(AppContext.BaseDirectory, "Files", "CDB", "ParametricPath.cdb.json");
+            string file = System.IO.Path.Combine(AppContext.BaseDirectory, "Files", "CDB", name + ".cdb.json");
             return Project.ReadFromFile(file, "cdb").GetActiveModel().AllObjects.OfType<Path>().Single(p => p.CurveCount == curveCount);
         }
         private static Path TShape() => ReadPath(12);
@@ -433,6 +433,199 @@ namespace CADability.Tests
             Assert.AreEqual(70, AssertSound(reference, path).GetDistance(Top, Bottom), 1e-9);
             Assert.IsTrue(project.Undo.UndoLastStep());
             AssertUnchanged(reference, path, Enumerable.Range(0, 12).ToArray());
+        }
+
+        // The band with rounded corners. One side: 24, 25, 0 .. 8, the other side: 10 .. 22, the ends: 9 and 23. Some lines and arcs are divided
+        private static Path BandPath() => ReadPath(26, "ParametricPathBand");
+        private const double BandWidth = 10.2367;
+        private static readonly int[] bandSide1 = { 24, 25, 0, 1, 2, 3, 4, 5, 6, 7, 8 }, bandSide2 = { 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22 };
+
+        [TestMethod]
+        public void Band_is_recognized_from_every_curve()
+        {
+            ParametricPath pp = ParametricPath.Create(BandPath());
+            foreach (int i in bandSide1.Concat(bandSide2))
+            {
+                ParametricPath.Band band = pp.GetBand(i, GeoPoint.Invalid);
+                Assert.IsNotNull(band, $"curve {i}");
+                Assert.AreEqual(BandWidth, band.Width, 1e-3);
+                Assert.AreEqual(BandWidth, band.FirstPoint | band.SecondPoint, 1e-3);
+                CollectionAssert.AreEquivalent(bandSide1.Contains(i) ? bandSide1 : bandSide2, band.Second, $"curve {i}");
+                CollectionAssert.AreEquivalent(bandSide1.Contains(i) ? bandSide2 : bandSide1, band.First, $"curve {i}");
+            }
+            Assert.IsNull(pp.GetBand(9, GeoPoint.Invalid));
+            Assert.IsNull(pp.GetBand(23, GeoPoint.Invalid));
+            // the T and the slotted hole are no bands
+            foreach (Path path in new[] { TShape(), Slot() })
+            {
+                ParametricPath other = ParametricPath.Create(path);
+                for (int i = 0; i < other.Count; i++) Assert.IsNull(other.GetBand(i, GeoPoint.Invalid));
+            }
+        }
+
+        [TestMethod]
+        [DataRow(6.0, ParametricPath.DistanceMode.Symmetric)]
+        [DataRow(14.0, ParametricPath.DistanceMode.Symmetric)]
+        [DataRow(12.0, ParametricPath.DistanceMode.MoveSecond)]
+        [DataRow(5.0, ParametricPath.DistanceMode.MoveFirst)]
+        public void Band_width(double width, ParametricPath.DistanceMode mode)
+        {
+            Path path = BandPath();
+            ParametricPath pp = ParametricPath.Create(path);
+            ParametricPath.Band band = pp.GetBand(3, GeoPoint.Invalid);
+            Path result = pp.ModifyBandWidth(band, width, mode);
+            ParametricPath modified = AssertSound(path, result);
+            foreach (int i in bandSide1.Concat(bandSide2)) Assert.AreEqual(width, modified.GetBand(i, GeoPoint.Invalid).Width, 1e-6, $"curve {i}");
+            foreach (int i in new[] { 0, 2, 4, 6, 15, 17, 19 }) Assert.AreEqual(0.0, Center(path, i) | Center(result, i), 1e-6); // still concentric
+            if (mode == ParametricPath.DistanceMode.MoveSecond) AssertUnchanged(path, result, 11, 12, 13, 14, 15, 16, 17, 18, 19);
+            if (mode == ParametricPath.DistanceMode.MoveFirst) AssertUnchanged(path, result, 0, 1, 2, 3, 4, 5, 6, 7);
+        }
+
+        [TestMethod]
+        public void Band_width_impossible()
+        {
+            ParametricPath pp = ParametricPath.Create(BandPath());
+            ParametricPath.Band band = pp.GetBand(3, GeoPoint.Invalid);
+            Assert.IsNull(pp.ModifyBandWidth(band, 0.0));
+            Assert.IsNull(pp.ModifyBandWidth(band, 20.0)); // the inner radius of 3.16 would become negative
+        }
+
+        [TestMethod]
+        public void Band_with_round_ends()
+        {
+            // a bent band of width 4 with a half circle at one end
+            Path path = MakePath(MakeLine(0, 0, 20, 0), MakeArc(20, 8, 8, 270, 90), MakeLine(28, 8, 28, 30), MakeArc(26, 30, 2, 0, 180),
+                MakeLine(24, 30, 24, 8), MakeArc(20, 8, 4, 0, -90), MakeLine(20, 4, 0, 4), MakeLine(0, 4, 0, 0));
+            ParametricPath pp = ParametricPath.Create(path);
+            foreach (ParametricPath.DistanceMode mode in Enum.GetValues(typeof(ParametricPath.DistanceMode)))
+            {
+                Path result = pp.ModifyBandWidth(pp.GetBand(0, GeoPoint.Invalid), 6, mode);
+                ParametricPath modified = AssertSound(path, result);
+                Assert.AreEqual(3, Radius(result, 3), 1e-9);
+                Assert.AreEqual(6, modified.GetDistance(0, 6), 1e-9);
+                Assert.AreEqual(6, modified.GetDistance(2, 4), 1e-9);
+            }
+        }
+
+        [TestMethod]
+        public void Telescope_lines()
+        {
+            Path path = BandPath();
+            ParametricPath pp = ParametricPath.Create(path);
+            foreach (int i in new[] { 1, 3, 5, 14, 16, 18, 20, 25 })
+            {
+                ParametricPath.Telescope telescope = pp.GetTelescope(i, GeoPoint.Invalid);
+                Assert.IsNotNull(telescope, $"line {i}");
+                Assert.IsFalse(telescope.IsBend);
+                Path[] results = Enum.GetValues(typeof(ParametricPath.DistanceMode)).Cast<ParametricPath.DistanceMode>()
+                    .Select(mode => pp.ModifyTelescope(telescope, telescope.Value + 10, mode)).ToArray();
+                foreach (Path result in results)
+                {
+                    ParametricPath modified = AssertSound(path, result);
+                    Assert.AreEqual(path.Curve(i).Length + 10, result.Curve(i).Length, 1e-9);
+                    Assert.AreEqual(path.Curve(telescope.Opposite).Length + 10, result.Curve(telescope.Opposite).Length, 1e-9);
+                    foreach (int k in telescope.First.Concat(telescope.Second)) Assert.AreEqual(path.Curve(k).Length, result.Curve(k).Length, 1e-9);
+                    Assert.AreEqual(BandWidth, modified.GetBand(i, GeoPoint.Invalid).Width, 1e-3);
+                }
+                AssertUnchanged(path, results[(int)ParametricPath.DistanceMode.MoveSecond], telescope.First);
+                AssertUnchanged(path, results[(int)ParametricPath.DistanceMode.MoveFirst], telescope.Second);
+                Assert.IsNull(pp.ModifyTelescope(telescope, telescope.Value - path.Curve(i).Length));
+            }
+        }
+
+        [TestMethod]
+        public void Telescope_bends()
+        {
+            Path path = BandPath();
+            ParametricPath pp = ParametricPath.Create(path);
+            foreach (int i in new[] { 0, 2, 4, 6, 13, 15, 17, 19 })
+            {
+                ParametricPath.Telescope telescope = pp.GetTelescope(i, GeoPoint.Invalid);
+                Assert.IsNotNull(telescope, $"arc {i}");
+                Assert.IsTrue(telescope.IsBend);
+                foreach (double difference in new[] { -0.2, 0.1 })
+                {
+                    Path result = pp.ModifyTelescope(telescope, telescope.Value + difference);
+                    ParametricPath modified = AssertSound(path, result);
+                    Assert.AreEqual(telescope.Value + difference, modified.GetTelescope(i, GeoPoint.Invalid).Value, 1e-9);
+                    Assert.AreEqual(Radius(path, i), Radius(result, i), 1e-9);
+                    foreach (int k in telescope.First.Concat(telescope.Second)) Assert.AreEqual(path.Curve(k).Length, result.Curve(k).Length, 1e-9);
+                    Assert.AreEqual(BandWidth, modified.GetBand(i, GeoPoint.Invalid).Width, 1e-3);
+                    AssertUnchanged(path, result, telescope.First);
+                }
+            }
+            // the bend at 6 and 7 is divided, the whole angle is reported
+            Assert.AreEqual(99.284, pp.GetTelescope(6, GeoPoint.Invalid).Value * 180 / Math.PI, 1e-2);
+            Assert.AreEqual(99.284, pp.GetTelescope(12, GeoPoint.Invalid).Value * 180 / Math.PI, 1e-2);
+        }
+
+        [TestMethod]
+        public void Telescope_other_paths()
+        {
+            // the stem of the T
+            Path t = TShape();
+            ParametricPath pp = ParametricPath.Create(t);
+            ParametricPath.Telescope stem = pp.GetTelescope(StemLeft, GeoPoint.Invalid);
+            Path result = pp.ModifyTelescope(stem, stem.Value + 5);
+            Assert.AreEqual(TotalHeight + 5, AssertSound(t, result).GetDistance(Top, Bottom), 1e-9);
+            // the lines of the slotted hole are not parallel, the arcs not concentric
+            ParametricPath slot = ParametricPath.Create(Slot());
+            for (int i = 0; i < slot.Count; i++) Assert.IsNull(slot.GetTelescope(i, GeoPoint.Invalid));
+            // an open path, e.g. the center line of a pipe
+            Path open = MakePath(MakeLine(0, 0, 20, 0), MakeArc(20, 5, 5, 270, 90), MakeLine(25, 5, 25, 10));
+            ParametricPath pipe = ParametricPath.Create(open);
+            result = pipe.ModifyTelescope(pipe.GetTelescope(1, GeoPoint.Invalid), Math.PI / 4);
+            AssertSound(open, result);
+            Assert.AreEqual(0.0, result.EndDirection.Normalized * new GeoVector(1, -1, 0), 1e-9);
+            result = pipe.ModifyTelescope(pipe.GetTelescope(0, GeoPoint.Invalid), 25);
+            AssertUnchanged(open, result, 1, 2); // the shorter part before the line, which is only its start point, moves
+            Assert.AreEqual(25, result.Curve(0).Length, 1e-9);
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void Band_radius_is_coupled(bool keepCenter)
+        {
+            Path path = BandPath();
+            ParametricPath pp = ParametricPath.Create(path);
+            // the arcs of the four bends, some of them are divided
+            foreach ((int[] side1, int[] side2) in new[] { (new[] { 0 }, new[] { 19 }), (new[] { 2 }, new[] { 17 }), (new[] { 4 }, new[] { 15 }), (new[] { 6, 7 }, new[] { 11, 12, 13 }) })
+            {
+                int[] bend = side1.Concat(side2).ToArray();
+                foreach (int arc in bend)
+                {
+                    CollectionAssert.AreEquivalent(bend.Where(i => i != arc).ToArray(), pp.GetCoupledArcs(new[] { arc }), $"arc {arc}");
+                    foreach (double difference in new[] { -1.0, 2.0 })
+                    {
+                        Path result = pp.ModifyRadius(new[] { arc }, Radius(path, arc) + difference, keepCenter);
+                        ParametricPath modified = AssertSound(path, result);
+                        foreach (int i in bend)
+                        {
+                            Assert.AreEqual(Radius(path, i) + difference, Radius(result, i), 1e-6);
+                            Assert.AreEqual(0.0, Center(result, i) | Center(result, arc), 1e-6);
+                            if (keepCenter) Assert.AreEqual(0.0, Center(result, i) | Center(path, i), 1e-6);
+                        }
+                        // the band has the same width everywhere
+                        ParametricPath.Band band = modified.GetBand(arc, GeoPoint.Invalid);
+                        Assert.AreEqual(BandWidth, band.Width, 1e-3);
+                        Assert.AreEqual(bandSide1.Length + bandSide2.Length, band.First.Length + band.Second.Length, $"arc {arc}");
+                    }
+                }
+            }
+            Assert.IsNull(pp.ModifyRadius(new[] { 0 }, 10.0, keepCenter)); // the opposite radius would become negative
+        }
+
+        [TestMethod]
+        public void Ring_sector_radii_are_independent()
+        {
+            Path path = MakePath(MakeArc(0, 0, 10, 0, 90), MakeLine(0, 10, 0, 6), MakeArc(0, 0, 6, 90, -90), MakeLine(6, 0, 10, 0));
+            ParametricPath pp = ParametricPath.Create(path);
+            Assert.AreEqual(0, pp.GetCoupledArcs(new[] { 0 }).Length);
+            Path result = pp.ModifyRadius(new[] { 0 }, 12, true);
+            AssertSound(path, result);
+            Assert.AreEqual(12, Radius(result, 0), 1e-9);
+            Assert.AreEqual(6, Radius(result, 2), 1e-9);
         }
     }
 }

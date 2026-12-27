@@ -17,6 +17,7 @@ namespace ShapeIt
         private readonly Path path; // the path in the model, which will be modified
         private readonly ParametricPath parametricPath; // for the original geometry of the path
         private readonly int[] arcs; // all these arcs get the new radius
+        private readonly int[] coupledArcs; // the opposite arcs in a band, which are also modified
         private readonly int touchedArc; // the radius is displayed at this arc
         private readonly bool keepCenter;
         private double radius;
@@ -33,6 +34,7 @@ namespace ShapeIt
             this.path = path;
             this.parametricPath = parametricPath;
             this.arcs = arcs;
+            coupledArcs = parametricPath.GetCoupledArcs(arcs);
             this.touchedArc = touchedArc;
             this.keepCenter = keepCenter;
             radius = ((Ellipse)parametricPath.Path.Curve(touchedArc)).MajorRadius;
@@ -70,6 +72,7 @@ namespace ShapeIt
             feedback.Clear();
             if (result != null) feedback.CreatedObjects.Add(result);
             feedback.FrontFaces.AddRange(PathFeedback.Curves(toShow, arcs));
+            feedback.BackFaces.AddRange(PathFeedback.Curves(toShow, coupledArcs));
             feedback.Arrows.AddRange(PathFeedback.RadiusArrow(toShow, touchedArc, CurrentMouseView));
             feedback.Refresh();
         }

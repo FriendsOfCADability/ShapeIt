@@ -2152,7 +2152,7 @@ namespace ShapeIt
             if (index < 0) return res;
             shownPathCurve = (path, index, touchingPoint, vw);
 
-            void AddEntry(string resourceId, string label, System.Action showFeedback, Func<ParametricPath, ConstructAction> createAction)
+            void AddEntry(string resourceId, string label, System.Action showFeedback, Func<ParametricPath, ConstructAction?> createAction)
             {
                 DirectMenuEntry entry = new DirectMenuEntry(resourceId);
                 entry.LabelText = label;
@@ -2168,7 +2168,8 @@ namespace ShapeIt
                     // the path may have been modified since the entries were created, e.g. by its properties
                     ParametricPath current = ParametricPath.Create(path);
                     if (current == null || current.Count != parametricPath.Count) return false;
-                    ConstructAction action = createAction(current);
+                    ConstructAction? action = createAction(current);
+                    if (action == null) return false;
                     action.ActionDoneEvent += (ConstructAction ca, bool success) => ShowModifiedPath(path, index, touchingPoint, vw);
                     frame.SetAction(action);
                     return true;
@@ -2177,8 +2178,26 @@ namespace ShapeIt
             }
             string Format(double value) => value.ToString("f" + cadFrame.GetIntSetting("Formatting.Coordinate.Digits", 3));
 
+            ParametricPath.Band band = parametricPath.GetBand(index, touchingPoint);
+            if (band != null)
+            {
+                AddEntry("MenuId.Path.BandWidth", StringTable.GetFormattedString("MenuId.Path.BandWidth", Format(band.Width)),
+                    () => PathFeedback.AddBand(feedback, parametricPath, band, ParametricPath.DistanceMode.Symmetric, vw),
+                    current => current.GetBand(index, touchingPoint) is ParametricPath.Band currentBand ? PathBandAction.Width(path, current, currentBand) : null);
+            }
+            ParametricPath.Telescope telescope = parametricPath.GetTelescope(index, touchingPoint);
+            if (telescope != null)
+            {
+                string resourceId = telescope.IsBend ? "MenuId.Path.BendAngle" : "MenuId.Path.Telescope";
+                AddEntry(resourceId, StringTable.GetFormattedString(resourceId, Format(telescope.IsBend ? telescope.Value * 180 / Math.PI : telescope.Value)),
+                    () => PathFeedback.AddTelescope(feedback, parametricPath, telescope, ParametricPath.DistanceMode.MoveSecond, vw),
+                    current => current.GetTelescope(index, touchingPoint) is ParametricPath.Telescope currentTelescope ? PathBandAction.Telescope(path, current, currentTelescope) : null);
+            }
+
             foreach (ParametricPath.DistanceProposal proposal in parametricPath.GetDistanceProposals(index))
             {
+                // only the width of the whole band can reasonably be modified
+                if (band != null && band.First.Contains(proposal.First) && band.Second.Contains(proposal.Second) && Math.Abs(proposal.Distance - band.Width) < 1e-3 * band.Width) continue;
                 string resourceId = parametricPath.Path.Curve(proposal.First) is Line ? "MenuId.Path.LineDistance"
                     : proposal.ArcDistance == ParametricPath.ArcDistance.Overall ? "MenuId.Path.OverallLength" : "MenuId.Path.CenterDistance";
                 AddEntry(resourceId, StringTable.GetFormattedString(resourceId, Format(proposal.Distance)), () =>
@@ -2197,6 +2216,7 @@ namespace ShapeIt
                     AddEntry(resourceId, StringTable.GetFormattedString(resourceId, Format(arc.MajorRadius), arcs.Length), () =>
                     {
                         feedback.FrontFaces.AddRange(PathFeedback.Curves(parametricPath, arcs));
+                        feedback.BackFaces.AddRange(PathFeedback.Curves(parametricPath, parametricPath.GetCoupledArcs(arcs)));
                         feedback.Arrows.AddRange(PathFeedback.RadiusArrow(parametricPath, index, vw));
                     }, current => new PathRadiusAction(path, current, arcs, index, keepCenter));
                 }
