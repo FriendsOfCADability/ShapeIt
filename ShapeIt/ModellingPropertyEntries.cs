@@ -820,6 +820,7 @@ namespace ShapeIt
             // singlePick: the objects were picked by a single click (not a rectangle, not programmatically),
             // pickArea is then the click position, which the MCP server reports as the picked point.
             ++selectionVersion;
+            shownPathCurve = (null, -1, GeoPoint.Invalid, null);
             if (singlePick && pickArea != null)
             {
                 lastClickPickArea = pickArea;
@@ -1225,7 +1226,8 @@ namespace ShapeIt
         {
             if (entry.IsOpen)
             {
-                if (entry.SubItems.Length > maxNumSubentries)
+                // the menu of a single curve stays open: with the distances and radii of a path it may be longer
+                if (entry.SubItems.Length > maxNumSubentries && entry.ResourceId != "MenuId.CurveMenus")
                 {
                     pp.OpenSubEntries(entry, false);
                 }
@@ -1936,6 +1938,7 @@ namespace ShapeIt
             lastClickPickArea = null;
             lastClickObjects = new List<IGeoObject>();
             ++selectionVersion;
+            shownPathCurve = (null, -1, GeoPoint.Invalid, null);
             activeHotspots.Clear();
             feedback.hotSpots.Clear();
             feedback.Clear();
@@ -1967,6 +1970,7 @@ namespace ShapeIt
                 IPropertyEntry curveProperties = (curve as IGeoObject).GetShowProperties(cadFrame);
                 curveProperties.Label = StringTable.GetString("Object.Properties", StringTable.Category.label);
                 if (curveProperties is IDisplayHotSpots dh) dh.HotspotChangedEvent += HotspotChanged;
+                if (curve is Path modelPath) curveMenus.Add(GetPathModificationProperties(modelPath, vw));
                 curveMenus.Add(curveProperties);
             }
             if (curve.IsClosed && curve.GetPlanarState() == PlanarState.Planar)
@@ -2102,6 +2106,127 @@ namespace ShapeIt
             }
             if (curve is Path path) curveMenus.Add(GetPlanarPathProperties(path, vw, false));
             return curveMenus;
+        }
+
+        private (Path? path, int index, GeoPoint touchingPoint) modifiedPathCurve = (null, -1, GeoPoint.Invalid); // the clicked curve of a path, which has just been modified
+        private (Path? path, int index, GeoPoint touchingPoint, IView? view) shownPathCurve = (null, -1, GeoPoint.Invalid, null); // the curve of a path, whose modification entries are shown
+
+        /// <summary>
+        /// The path has changed: shows the entries for the same curve of the path with the new values.
+        /// </summary>
+        private void ShowModifiedPath(Path path, int index, GeoPoint touchingPoint, IView vw)
+        {
+            modifiedPathCurve = (path, index, touchingPoint);
+            try
+            {
+                ComposeModellingEntries(new GeoObjectList(path), vw, null);
+            }
+            finally
+            {
+                modifiedPathCurve = (null, -1, GeoPoint.Invalid);
+            }
+        }
+
+        /// <summary>
+        /// Undo and redo change the geometry of a path, but keep the object and hence the selection: update the values in the entries.
+        /// </summary>
+        private void UpdatePathEntriesAfterUndo()
+        {
+            (Path? path, int index, GeoPoint touchingPoint, IView? vw) = shownPathCurve;
+            if (path != null && vw != null && path.Owner is Model) ShowModifiedPath(path, index, touchingPoint, vw);
+        }
+
+        /// <summary>
+        /// The entries to modify distances and radii of a planar path. Which entries are offered depends on the single curve of the path, which was clicked.
+        /// </summary>
+        private List<IPropertyEntry> GetPathModificationProperties(Path path, IView vw)
+        {
+            List<IPropertyEntry> res = new List<IPropertyEntry>();
+            int index = -1;
+            GeoPoint touchingPoint = GeoPoint.Invalid;
+            if (lastClickPickArea == null && modifiedPathCurve.path != path) return res; // not a single click
+            ParametricPath parametricPath = ParametricPath.Create(path);
+            if (parametricPath == null) return res; // not planar or unsupported curves
+            if (lastClickPickArea != null) index = PathFeedback.CurveUnderCursor(parametricPath, lastClickPickArea, out touchingPoint);
+            else if (modifiedPathCurve.index < parametricPath.Count) (_, index, touchingPoint) = modifiedPathCurve;
+            if (index < 0) return res;
+            shownPathCurve = (path, index, touchingPoint, vw);
+
+            void AddEntry(string resourceId, string label, System.Action showFeedback, Func<ParametricPath, ConstructAction> createAction)
+            {
+                DirectMenuEntry entry = new DirectMenuEntry(resourceId);
+                entry.LabelText = label;
+                entry.IsSelected = (selected, frame) =>
+                {
+                    feedback.Clear();
+                    if (selected) showFeedback();
+                    feedback.Refresh();
+                    return true;
+                };
+                entry.ExecuteMenu = (frame) =>
+                {
+                    // the path may have been modified since the entries were created, e.g. by its properties
+                    ParametricPath current = ParametricPath.Create(path);
+                    if (current == null || current.Count != parametricPath.Count) return false;
+                    ConstructAction action = createAction(current);
+                    action.ActionDoneEvent += (ConstructAction ca, bool success) => ShowModifiedPath(path, index, touchingPoint, vw);
+                    frame.SetAction(action);
+                    return true;
+                };
+                res.Add(entry);
+            }
+            string Format(double value) => value.ToString("f" + cadFrame.GetIntSetting("Formatting.Coordinate.Digits", 3));
+
+            foreach (ParametricPath.DistanceProposal proposal in parametricPath.GetDistanceProposals(index))
+            {
+                string resourceId = parametricPath.Path.Curve(proposal.First) is Line ? "MenuId.Path.LineDistance"
+                    : proposal.ArcDistance == ParametricPath.ArcDistance.Overall ? "MenuId.Path.OverallLength" : "MenuId.Path.CenterDistance";
+                AddEntry(resourceId, StringTable.GetFormattedString(resourceId, Format(proposal.Distance)), () =>
+                {
+                    feedback.FrontFaces.AddRange(PathFeedback.Curves(parametricPath, new[] { proposal.Second }));
+                    feedback.BackFaces.AddRange(PathFeedback.Curves(parametricPath, new[] { proposal.First }));
+                    feedback.Arrows.AddRange(PathFeedback.DistanceArrow(parametricPath, proposal.First, proposal.Second, proposal.ArcDistance, touchingPoint, vw,
+                        proposal.Mode == ParametricPath.DistanceMode.Symmetric ? FeedbackArrow.ArrowFlags.firstRed | FeedbackArrow.ArrowFlags.secondRed : FeedbackArrow.ArrowFlags.secondRed));
+                }, current => new PathDistanceAction(path, current, proposal.First, proposal.Second, proposal.ArcDistance, proposal.Mode, touchingPoint));
+            }
+
+            if (parametricPath.Path.Curve(index) is Ellipse arc)
+            {
+                void AddRadiusEntry(string resourceId, int[] arcs, bool keepCenter)
+                {
+                    AddEntry(resourceId, StringTable.GetFormattedString(resourceId, Format(arc.MajorRadius), arcs.Length), () =>
+                    {
+                        feedback.FrontFaces.AddRange(PathFeedback.Curves(parametricPath, arcs));
+                        feedback.Arrows.AddRange(PathFeedback.RadiusArrow(parametricPath, index, vw));
+                    }, current => new PathRadiusAction(path, current, arcs, index, keepCenter));
+                }
+                int[] single = new[] { index };
+                bool preferCenter = !parametricPath.IsCorner(index); // e.g. a slotted hole: the most probable modification comes first
+                bool fixedCurves = parametricPath.CanModifyRadius(single, false, out bool centerMoves);
+                bool fixedCenter = parametricPath.CanModifyRadius(single, true, out _);
+                // when the center doesn't move in both cases (e.g. a cove), there is no difference
+                if (fixedCurves && fixedCenter && !centerMoves) fixedCurves = false;
+                bool ambiguous = fixedCurves && fixedCenter;
+                foreach (bool keepCenter in new[] { preferCenter, !preferCenter })
+                {
+                    if (keepCenter ? !fixedCenter : !fixedCurves) continue;
+                    AddRadiusEntry(!ambiguous ? "MenuId.Path.Radius" : keepCenter ? "MenuId.Path.RadiusFixedCenter" : "MenuId.Path.RadiusFixedCurves", single, keepCenter);
+                }
+                int[] sameRadius = parametricPath.GetArcsWithSameRadius(index);
+                if (sameRadius.Length > 1)
+                {
+                    if (parametricPath.CanModifyRadius(sameRadius, preferCenter, out _)) AddRadiusEntry("MenuId.Path.SameRadii", sameRadius, preferCenter);
+                    else if (parametricPath.CanModifyRadius(sameRadius, !preferCenter, out _)) AddRadiusEntry("MenuId.Path.SameRadii", sameRadius, !preferCenter);
+                }
+            }
+
+            if (Enumerable.Range(0, parametricPath.Count).Any(i => !double.IsNaN(parametricPath.GetDistance(i, index))))
+            {   // the other curve is selected in the action
+                AddEntry("MenuId.Path.DistanceTo", StringTable.GetString("MenuId.Path.DistanceTo"),
+                    () => feedback.FrontFaces.AddRange(PathFeedback.Curves(parametricPath, new[] { index })),
+                    current => new PathDistanceAction(path, current, -1, index, ParametricPath.ArcDistance.Centers, ParametricPath.DistanceMode.MoveSecond, touchingPoint));
+            }
+            return res;
         }
 
         /// <summary>
@@ -4118,10 +4243,12 @@ namespace ShapeIt
                 case "MenuId.Edit.Undo": // handled here instead of by the project, because it may hide or show objects
                     Frame.Project.Undo.UndoLastStep();
                     HiddenObjectsChanged();
+                    UpdatePathEntriesAfterUndo();
                     return true;
                 case "MenuId.Edit.Redo":
                     Frame.Project.Undo.RedoLastStep();
                     HiddenObjectsChanged();
+                    UpdatePathEntriesAfterUndo();
                     return true;
                 case "MenuId.Object.Move":
                     {

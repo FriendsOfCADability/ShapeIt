@@ -754,4 +754,57 @@
 	<data name="RpcTemplate.NothingToSave">
 		<label>In dieser Sitzung wurden keine neuen Templates aufgenommen. Geladene Templates stehen bereits in ihren Dateien und werden nicht noch einmal gespeichert.</label>
 	</data>
+	<data name="MenuId.Path.LineDistance">
+		<label>Abstand der Linien: {0}</label>
+		<info>Den Abstand dieser beiden parallelen Linien ändern</info>
+	</data>
+	<data name="MenuId.Path.CenterDistance">
+		<label>Mittenabstand: {0}</label>
+		<info>Den Abstand der Mittelpunkte dieser beiden Bögen ändern</info>
+	</data>
+	<data name="MenuId.Path.OverallLength">
+		<label>Gesamtlänge: {0}</label>
+		<info>Die Länge über die beiden Bögen ändern</info>
+	</data>
+	<data name="MenuId.Path.DistanceTo">
+		<label>Abstand zu einer anderen Kurve</label>
+		<info>Lege den Abstand zu einer anderen, noch zu bestimmenden, Kurve des Pfades fest</info>
+	</data>
+	<data name="MenuId.Path.Radius">
+		<label>Radius: {0}</label>
+		<info>Den Radius dieses Bogens ändern</info>
+	</data>
+	<data name="MenuId.Path.RadiusFixedCurves">
+		<label>Radius: {0} (Nachbarn fest)</label>
+		<info>Den Radius ändern, die benachbarten Kurven behalten ihre Lage, der Mittelpunkt wird verschoben</info>
+	</data>
+	<data name="MenuId.Path.RadiusFixedCenter">
+		<label>Radius: {0} (Mittelpunkt fest)</label>
+		<info>Den Radius ändern, der Mittelpunkt bleibt fest, die benachbarten Kurven werden angepasst</info>
+	</data>
+	<data name="MenuId.Path.SameRadii">
+		<label>Alle {1} Bögen mit Radius {0}</label>
+		<info>Den Radius aller Bögen dieses Pfades mit gleichem Radius ändern</info>
+	</data>
+	<data name="Constr.Path.Distance">
+		<label>Einen Abstand im Pfad ändern</label>
+	</data>
+	<data name="Constr.Path.Radius">
+		<label>Einen Radius im Pfad ändern</label>
+	</data>
+	<data name="Path.Distance.ToCurve">
+		<label>Andere Kurve auswählen</label>
+		<info>Eine parallele Linie oder einen anderen Bogen dieses Pfades auswählen</info>
+	</data>
+	<data name="Path.ArcDistance">
+		<label>Gemessen</label>
+		<info>Wie der Abstand der beiden Bögen gemessen wird</info>
+	</data>
+	<data name="Path.ArcDistance.Values">
+		<label>|zwischen den Mittelpunkten|über alles</label>
+	</data>
+	<data name="Path.Radius">
+		<label>Radius</label>
+		<info>Der neue Radius</info>
+	</data>
 </root>

@@ -130,100 +130,169 @@ namespace ShapeIt
                         GeoVector lineDir = testplane.ToGlobal(Angle.Deg(closest * 45).Direction); // the beam from the center to the outside, to find a point for the dimension line
                         GeoPoint poutside = onThisShell.GetLineIntersection(testplane.Location, lineDir).MinByWithDefault(testplane.Location, p => -Geometry.LinePar(testplane.Location, lineDir, p));
                         // with an empty list of intersection we will get testplane.Location
-                        Line l1 = Line.MakeLine(d.startPoint, poutside - 0.5 * dir + arrowLength * 5 * lineDir);
-                        Line l2 = Line.MakeLine(d.endPoint, poutside + 0.5 * dir + arrowLength * 5 * lineDir);
-                        res.Add(l1);
-                        res.Add(l2);
-                        Line l3 = Line.MakeLine(l1.EndPoint - arrowLength * lineDir, l2.EndPoint - arrowLength * lineDir);
-                        res.Add(l3);
-                        GeoPoint2D tstpnt1 = projection.ProjectionPlane.Project(l3.StartPoint);
-                        PickArea pa = projection.GetPickSpace(new BoundingRect(tstpnt1, 1, 1));
-                        double z0 = Geometry.LinePar(pa.FrontCenter, pa.Direction, l3.StartPoint);
-                        double pd1 = vw.Model.GetPickDistance(projection.GetPickSpace(new BoundingRect(tstpnt1, 1, 1)), null);
-                        Face fromArrow = MakeSimpleTriangle(l3.StartPoint, l3.StartDirection, l1.StartDirection, projection);
-                        Face toArrow = MakeSimpleTriangle(l3.EndPoint, -l3.EndDirection, l1.StartDirection, projection);
-                        if (flags.HasFlag(ArrowFlags.firstRed)) fromArrow.ColorDef = redParts;
-                        else fromArrow.ColorDef = blackParts;
-                        if (flags.HasFlag(ArrowFlags.secondRed)) toArrow.ColorDef = redParts;
-                        else toArrow.ColorDef = blackParts;
-                        res.Add(fromArrow);
-                        res.Add(toArrow);
-                        GeoPoint2D txtloc = projection.WorldToWindow(l3.PointAt(0.5));
-                        GeoPoint2D txtp1 = projection.WorldToWindow(l3.PointAt(0.5) + arrowLength * l3.StartDirection.Normalized);
-                        GeoPoint2D txtp2 = projection.WorldToWindow(l3.PointAt(0.5) + arrowLength * lineDir.Normalized);
-                        GeoVector2D txtd1 = txtp1 - txtloc;
-                        GeoVector2D txtd2 = txtp2 - txtloc;
-                        // 4 modes to position the text, which is in the plane defined by beam and the dimension line
-                        GeoVector txtDir;
-                        GeoVector glyphDir;
-                        Text.AlignMode verAlignMode = Text.AlignMode.Center;
-                        Text.LineAlignMode lineAlignMode = Text.LineAlignMode.Center;
-                        bool perpToDimLine;
-                        if (Math.Abs(txtd1.y) < Math.Abs(txtd2.y))
-                        {
-                            txtDir = arrowLength * l3.StartDirection.Normalized;
-                            glyphDir = arrowLength * lineDir.Normalized;
-                            perpToDimLine = false;
-                        }
-                        else
-                        {
-                            glyphDir = arrowLength * l3.StartDirection.Normalized;
-                            txtDir = arrowLength * lineDir.Normalized;
-                            perpToDimLine = true;
-                        }
-                        if ((glyphDir ^ txtDir) * projection.Direction < 0) glyphDir = -glyphDir; // needs to point to the viewer, otherwise it is mirror writing
-                        if (projection.ProjectionPlane.ToLocal(glyphDir).y < 0)
-                        {   // text would be upside down otherwise
-                            txtDir = -txtDir;
-                            glyphDir = -glyphDir;
-                        }
-                        if (projection.ProjectionPlane.ToLocal(lineDir).x < 0)
-                        {   // text on the left side of dimenasion line
-                            if (perpToDimLine)
-                            {
-                                verAlignMode = Text.AlignMode.Center;
-                                lineAlignMode = Text.LineAlignMode.Right;
-                            }
-                            else
-                            {
-                                verAlignMode = Text.AlignMode.Bottom;
-                                lineAlignMode = Text.LineAlignMode.Center;
-                            }
-                        }
-                        else
-                        {
-                            if (perpToDimLine)
-                            {
-                                verAlignMode = Text.AlignMode.Center;
-                                lineAlignMode = Text.LineAlignMode.Left;
-                            }
-                            else
-                            {
-                                verAlignMode = Text.AlignMode.Top;
-                                lineAlignMode = Text.LineAlignMode.Center;
-                            }
-                        }
-
-                        Text txt = Text.Construct();
-                        txt.SetDirections(txtDir, glyphDir);
-                        txt.Location = l3.PointAt(0.5) + arrowLength * lineDir;
-                        txt.Font = "Arial";
-                        txt.Alignment = verAlignMode;
-                        txt.LineAlignment = lineAlignMode;
-                        txt.TextSize = 2 * arrowLength;
-
-                        txt.TextString = (d.startPoint | d.endPoint).ToString("f", numberFormatInfo);
-                        res.Add(txt);
+                        AddDimensionLine(res, d.startPoint, d.endPoint, poutside - 0.5 * dir + arrowLength * 5 * lineDir, poutside + 0.5 * dir + arrowLength * 5 * lineDir,
+                            lineDir, d.startPoint | d.endPoint, projection, flags);
                     }
                 }
-                for (int i = 0; i < res.Count; i++)
-                {
-                    if (res[i] is IColorDef cd && cd.ColorDef == null) cd.ColorDef = blackParts;
-                    if (res[i] is ILineWidth lw) lw.LineWidth = arrowLineWidth;
-                }
+                SetAttributes(res);
             }
             return res;
         }
+        /// <summary>
+        /// Adds a dimension line with arrows, extension lines and text
+        /// </summary>
+        /// <param name="res">Here the objects are added</param>
+        /// <param name="startPoint">Start of the first extension line</param>
+        /// <param name="endPoint">Start of the second extension line</param>
+        /// <param name="dimensionStart">End of the first extension line</param>
+        /// <param name="dimensionEnd">End of the second extension line</param>
+        /// <param name="lineDir">Normalized direction of the extension lines, away from the object</param>
+        /// <param name="value">The value to display</param>
+        private static void AddDimensionLine(GeoObjectList res, GeoPoint startPoint, GeoPoint endPoint, GeoPoint dimensionStart, GeoPoint dimensionEnd,
+            GeoVector lineDir, double value, Projection projection, ArrowFlags flags)
+        {
+            double arrowLength = projection.DeviceToWorldFactor * arrowSize;
+            Line l1 = Line.MakeLine(startPoint, dimensionStart);
+            Line l2 = Line.MakeLine(endPoint, dimensionEnd);
+            res.Add(l1);
+            res.Add(l2);
+            Line l3 = Line.MakeLine(l1.EndPoint - arrowLength * lineDir, l2.EndPoint - arrowLength * lineDir);
+            res.Add(l3);
+            Face fromArrow = MakeSimpleTriangle(l3.StartPoint, l3.StartDirection, l1.StartDirection, projection);
+            Face toArrow = MakeSimpleTriangle(l3.EndPoint, -l3.EndDirection, l1.StartDirection, projection);
+            if (flags.HasFlag(ArrowFlags.firstRed)) fromArrow.ColorDef = redParts;
+            else fromArrow.ColorDef = blackParts;
+            if (flags.HasFlag(ArrowFlags.secondRed)) toArrow.ColorDef = redParts;
+            else toArrow.ColorDef = blackParts;
+            res.Add(fromArrow);
+            res.Add(toArrow);
+            GeoPoint2D txtloc = projection.WorldToWindow(l3.PointAt(0.5));
+            GeoPoint2D txtp1 = projection.WorldToWindow(l3.PointAt(0.5) + arrowLength * l3.StartDirection.Normalized);
+            GeoPoint2D txtp2 = projection.WorldToWindow(l3.PointAt(0.5) + arrowLength * lineDir.Normalized);
+            GeoVector2D txtd1 = txtp1 - txtloc;
+            GeoVector2D txtd2 = txtp2 - txtloc;
+            // 4 modes to position the text, which is in the plane defined by beam and the dimension line
+            GeoVector txtDir;
+            GeoVector glyphDir;
+            Text.AlignMode verAlignMode = Text.AlignMode.Center;
+            Text.LineAlignMode lineAlignMode = Text.LineAlignMode.Center;
+            bool perpToDimLine;
+            if (Math.Abs(txtd1.y) < Math.Abs(txtd2.y))
+            {
+                txtDir = arrowLength * l3.StartDirection.Normalized;
+                glyphDir = arrowLength * lineDir.Normalized;
+                perpToDimLine = false;
+            }
+            else
+            {
+                glyphDir = arrowLength * l3.StartDirection.Normalized;
+                txtDir = arrowLength * lineDir.Normalized;
+                perpToDimLine = true;
+            }
+            if ((glyphDir ^ txtDir) * projection.Direction < 0) glyphDir = -glyphDir; // needs to point to the viewer, otherwise it is mirror writing
+            if (projection.ProjectionPlane.ToLocal(glyphDir).y < 0)
+            {   // text would be upside down otherwise
+                txtDir = -txtDir;
+                glyphDir = -glyphDir;
+            }
+            if (projection.ProjectionPlane.ToLocal(lineDir).x < 0)
+            {   // text on the left side of dimenasion line
+                if (perpToDimLine)
+                {
+                    verAlignMode = Text.AlignMode.Center;
+                    lineAlignMode = Text.LineAlignMode.Right;
+                }
+                else
+                {
+                    verAlignMode = Text.AlignMode.Bottom;
+                    lineAlignMode = Text.LineAlignMode.Center;
+                }
+            }
+            else
+            {
+                if (perpToDimLine)
+                {
+                    verAlignMode = Text.AlignMode.Center;
+                    lineAlignMode = Text.LineAlignMode.Left;
+                }
+                else
+                {
+                    verAlignMode = Text.AlignMode.Top;
+                    lineAlignMode = Text.LineAlignMode.Center;
+                }
+            }
+
+            Text txt = Text.Construct();
+            txt.SetDirections(txtDir, glyphDir);
+            txt.Location = l3.PointAt(0.5) + arrowLength * lineDir;
+            txt.Font = "Arial";
+            txt.Alignment = verAlignMode;
+            txt.LineAlignment = lineAlignMode;
+            txt.TextSize = 2 * arrowLength;
+
+            txt.TextString = value.ToString("f", numberFormatInfo);
+            res.Add(txt);
+        }
+
+        private static void SetAttributes(GeoObjectList res)
+        {
+            for (int i = 0; i < res.Count; i++)
+            {
+                if (res[i] is IColorDef cd && cd.ColorDef == null) cd.ColorDef = blackParts;
+                if (res[i] is ILineWidth lw) lw.LineWidth = arrowLineWidth;
+            }
+        }
+
+        /// <summary>
+        /// Creates the dimension of a distance in a plane, without a shell. The dimension line is parallel to <paramref name="direction"/>.
+        /// </summary>
+        /// <param name="startPoint">First point of the distance</param>
+        /// <param name="endPoint">Second point. Only the distance to the first point in the <paramref name="direction"/> is relevant</param>
+        /// <param name="direction">Direction, in which the distance is measured</param>
+        /// <param name="side">Perpendicular to direction: the side to which the dimension line is moved</param>
+        /// <param name="outside">A point, which determines the position of the dimension line in the direction of <paramref name="side"/></param>
+        /// <param name="vw">The view</param>
+        /// <param name="flags">Which arrow is red</param>
+        public static GeoObjectList MakePlanarLengthArrow(GeoPoint startPoint, GeoPoint endPoint, GeoVector direction, GeoVector side, GeoPoint outside, IView vw, ArrowFlags flags = ArrowFlags.None)
+        {
+            Projection projection = vw.Projection;
+            GeoObjectList res = new GeoObjectList();
+            side = side.Normalized;
+            double gap = 5 * projection.DeviceToWorldFactor * arrowSize;
+            GeoPoint dimensionStart = startPoint + ((outside - startPoint) * side + gap) * side;
+            GeoPoint dimensionEnd = endPoint + ((outside - endPoint) * side + gap) * side;
+            AddDimensionLine(res, startPoint, endPoint, dimensionStart, dimensionEnd, side, Math.Abs((endPoint - startPoint) * direction.Normalized), projection, flags);
+            SetAttributes(res);
+            return res;
+        }
+
+        /// <summary>
+        /// Creates the dimension of a radius: a line from the center to the arc with an arrow and the value beyond the arc
+        /// </summary>
+        public static GeoObjectList MakeRadiusArrow(GeoPoint center, GeoPoint onArc, IView vw)
+        {
+            Projection projection = vw.Projection;
+            GeoObjectList res = new GeoObjectList();
+            GeoVector dir = (onArc - center).Normalized;
+            double arrowLength = projection.DeviceToWorldFactor * arrowSize;
+            res.Add(Line.MakeLine(center, onArc));
+            Face triangle = MakeSimpleTriangle(onArc, -dir, projection);
+            triangle.ColorDef = redParts;
+            res.Add(triangle);
+            GeoVector txtDir = projection.ProjectionPlane.DirectionX;
+            Text txt = Text.Construct();
+            txt.SetDirections(txtDir, projection.ProjectionPlane.DirectionY);
+            txt.Location = onArc + 2 * arrowLength * dir;
+            txt.Font = "Arial";
+            txt.Alignment = Text.AlignMode.Center;
+            txt.LineAlignment = dir * txtDir >= 0 ? Text.LineAlignMode.Left : Text.LineAlignMode.Right;
+            txt.TextSize = 2 * arrowLength;
+            txt.TextString = "R " + (onArc | center).ToString("f", numberFormatInfo);
+            res.Add(txt);
+            SetAttributes(res);
+            return res;
+        }
+
         public static GeoObjectList MakeArcArrow(Shell onThisShell, Axis axis, GeoVector fromHere, GeoVector toHere, IView vw, ArrowFlags flags = ArrowFlags.None)
         {
             GeoObjectList res = new GeoObjectList();

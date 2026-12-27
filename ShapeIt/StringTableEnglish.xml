@@ -654,4 +654,57 @@
 	<data name="RpcTemplate.NothingToSave">
 		<label>No new templates were recorded in this session. Loaded templates are in their files already and are not saved again.</label>
 	</data>
+	<data name="MenuId.Path.LineDistance">
+		<label>Distance of the lines: {0}</label>
+		<info>Change the distance of these two parallel lines</info>
+	</data>
+	<data name="MenuId.Path.CenterDistance">
+		<label>Center distance: {0}</label>
+		<info>Change the distance of the centers of these two arcs</info>
+	</data>
+	<data name="MenuId.Path.OverallLength">
+		<label>Overall length: {0}</label>
+		<info>Change the length including both arcs</info>
+	</data>
+	<data name="MenuId.Path.DistanceTo">
+		<label>Distance to another curve</label>
+		<info>Set the distance to another curve of the path, which has to be selected</info>
+	</data>
+	<data name="MenuId.Path.Radius">
+		<label>Radius: {0}</label>
+		<info>Change the radius of this arc</info>
+	</data>
+	<data name="MenuId.Path.RadiusFixedCurves">
+		<label>Radius: {0} (fixed neighbors)</label>
+		<info>Change the radius, the connected curves keep their position, the center moves</info>
+	</data>
+	<data name="MenuId.Path.RadiusFixedCenter">
+		<label>Radius: {0} (fixed center)</label>
+		<info>Change the radius, the center stays fixed, the connected curves are adapted</info>
+	</data>
+	<data name="MenuId.Path.SameRadii">
+		<label>All {1} arcs with radius {0}</label>
+		<info>Change the radius of all arcs of this path with the same radius</info>
+	</data>
+	<data name="Constr.Path.Distance">
+		<label>Change a distance in the path</label>
+	</data>
+	<data name="Constr.Path.Radius">
+		<label>Change a radius in the path</label>
+	</data>
+	<data name="Path.Distance.ToCurve">
+		<label>Select other curve</label>
+		<info>Select a parallel line or another arc of this path</info>
+	</data>
+	<data name="Path.ArcDistance">
+		<label>Measured</label>
+		<info>How the distance of the two arcs is measured</info>
+	</data>
+	<data name="Path.ArcDistance.Values">
+		<label>|between the centers|overall</label>
+	</data>
+	<data name="Path.Radius">
+		<label>Radius</label>
+		<info>The new radius</info>
+	</data>
 </root>
