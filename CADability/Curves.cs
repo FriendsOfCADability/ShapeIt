@@ -1148,6 +1148,26 @@ namespace CADability.GeoObject
             if (curve == null) return false;
             GeoVector beamDir = beam.Direction;
             if (beamDir.IsNullVector()) return false;
+
+            if (curve.IsComposed)
+            {
+                // Paths and polylines are not smooth and their DirectionAt returns the direction of the segment, which is
+                // not the derivative with respect to the parameter of the whole curve. So the Newton iteration below would
+                // overshoot. Each of the n segments covers 1/n of the parameter range: use the closest segment.
+                ICurve[] subCurves = curve.SubCurves;
+                bool found = false;
+                for (int i = 0; i < subCurves.Length; i++)
+                {
+                    if (MinDist(beam, subCurves[i], out double subPar, out double subBeam, out double subDist) && subDist < distance)
+                    {
+                        parCurve = (i + subPar) / subCurves.Length;
+                        parBeam = subBeam;
+                        distance = subDist;
+                        found = true;
+                    }
+                }
+                return found;
+            }
             GeoVector beamDirNorm = beamDir.Normalized;
 
             // Distance from a point to the beam (which is a ray, not a full line). Also returns the

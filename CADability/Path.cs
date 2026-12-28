@@ -1759,7 +1759,8 @@ namespace CADability.GeoObject
 						Path pp1 = tmp1[0] as Path; // des innere Stück
 						Path pp2 = tmp1[1] as Path; // hinteres Stück, dazu noch tmp[0]
 						Path pp3 = tmp[0] as Path;
-						pp2.Add(pp3);
+						// add the individual curves, adding pp3 itself would yield a path nested in a path
+						foreach (ICurve curve in pp3.Curves) pp2.Add(curve.Clone());
 						return new ICurve[] { pp1, pp2 };
 					}
 				}
