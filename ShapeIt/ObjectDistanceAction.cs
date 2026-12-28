@@ -198,7 +198,7 @@ namespace ShapeIt
         }
 
         /// <summary>
-        /// Highlights the feature and shows a transparent copy of its object, both at the new position
+        /// Highlights the feature and shows a copy of its object, both at the new position
         /// </summary>
         private void ShowFeature(Feature feature, GeoVector offset, GeoObjectList highlighted)
         {
@@ -218,10 +218,27 @@ namespace ShapeIt
             if (moved)
             {
                 if (!clones.TryGetValue(feature.Owner, out IGeoObject? original)) clones[feature.Owner] = original = feature.Owner.Clone();
-                IGeoObject shadow = original.Clone();
-                shadow.Modify(move);
-                feedback.ShadowFaces.Add(shadow);
+                AddMovedObject(original, move, highlighted, feedback.ShadowFaces);
             }
+        }
+
+        /// <summary>
+        /// Adds a moved copy of the whole object to one of the two lists: objects with faces are displayed as a transparent shadow. This is hardly
+        /// visible for the thin lines of a path or another curve, so they are displayed in the color of the clicked feature. The feature itself
+        /// can still be distinguished, because it has thick lines.
+        /// </summary>
+        public static void AddMovedObject(IGeoObject original, ModOp move, GeoObjectList highlighted, GeoObjectList shadows)
+        {
+            IGeoObject copy = original.Clone();
+            copy.Modify(move);
+            (HasOnlyCurves(copy) ? highlighted : shadows).Add(copy);
+        }
+
+        private static bool HasOnlyCurves(IGeoObject geoObject)
+        {
+            if (geoObject is ICurve || geoObject is Point) return true;
+            if (!(geoObject is Block) || geoObject.NumChildren == 0) return false;
+            return Enumerable.Range(0, geoObject.NumChildren).All(i => HasOnlyCurves(geoObject.Child(i)));
         }
 
         private GeoObjectList Dimension(Feature from, Feature to, GeoPoint startPoint, GeoPoint endPoint, FeedbackArrow.ArrowFlags flags)

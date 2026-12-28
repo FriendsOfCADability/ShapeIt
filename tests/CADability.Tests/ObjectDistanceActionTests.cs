@@ -208,6 +208,29 @@ namespace CADability.Tests
         }
 
         /// <summary>
+        /// While the distance is changed, the whole path is displayed like the clicked segment, not as a transparent shadow
+        /// </summary>
+        [TestMethod]
+        public void Preview_ShowsTheWholePath()
+        {
+            Path path = Path.Construct();
+            path.Set(new ICurve[] { Line.TwoPoints(GeoPoint.Origin, new GeoPoint(10, 0, 0)), Line.TwoPoints(new GeoPoint(10, 0, 0), new GeoPoint(10, 10, 0)) });
+            GeoObjectList highlighted = new GeoObjectList(), shadows = new GeoObjectList();
+            ObjectDistanceAction.AddMovedObject(path, ModOp.Translate(0, 0, 5), highlighted, shadows);
+            Assert.AreEqual(1, highlighted.Count);
+            Assert.AreEqual(0, shadows.Count);
+            Path moved = (Path)highlighted[0];
+            Assert.AreEqual(2, moved.CurveCount);
+            AssertPoint(new GeoPoint(0, 0, 5), moved.StartPoint);
+            AssertPoint(new GeoPoint(10, 10, 5), moved.EndPoint);
+            AssertPoint(GeoPoint.Origin, path.StartPoint); // the original is not changed
+
+            ObjectDistanceAction.AddMovedObject(Cylinder(0, 0, 5), ModOp.Translate(0, 0, 5), highlighted, shadows);
+            Assert.AreEqual(1, highlighted.Count);
+            Assert.AreEqual(1, shadows.Count);
+        }
+
+        /// <summary>
         /// The features found with the cursor at <paramref name="p"/>, 10 pixels are one unit
         /// </summary>
         private static Feature[] Pick(Model model, GeoPoint p, GeoVector direction, GeoVector up)
