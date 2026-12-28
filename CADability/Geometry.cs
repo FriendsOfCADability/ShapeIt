@@ -1718,6 +1718,7 @@ namespace CADability
         /// <summary>
         /// Computes all external and internal tangents between two circles.
         /// Returns a list of point pairs (on circle1 and circle2 respectively) that define the tangents.
+        /// The first two pairs are the outer tangents, the following two pairs (if they exist) are the inner (crossing) tangents.
         /// </summary>
         public static GeoPoint2D[] TangentCC(GeoPoint2D c1, double r1, GeoPoint2D c2, double r2)
         {
@@ -1736,11 +1737,12 @@ namespace CADability
             // Direction vector from c1 to c2, normalized
             GeoVector2D dir = (1 / dist) * d;
 
-            // Loop for outer (+1) and inner (-1) tangents
-            for (int sign = -1; sign <= 1; sign += 2)
+            // Loop for outer (+1) and inner (-1) tangents, the outer tangents must come first
+            for (int sign = 1; sign >= -1; sign -= 2)
             {
-                // Compute effective radius ratio
-                double r = (r2 - sign * r1) / dist;
+                // With the unit normal n of the tangent line the tangent points are c1 + sign*r1*n and c2 + r2*n.
+                // Both have the same distance to the origin in direction n, hence n*(c2-c1) == sign*r1 - r2
+                double r = (sign * r1 - r2) / dist;
 
                 // Check if tangent is possible (|r| <= 1)
                 if (r * r > 1.0)
@@ -1754,13 +1756,14 @@ namespace CADability
                 // Two tangents: one for each side (+/-)
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    GeoVector2D tangentDir = r * dir + h * side * ortho;
+                    // unit normal of the tangent line
+                    GeoVector2D normal = r * dir + h * side * ortho;
 
                     // Tangent point on first circle
-                    GeoPoint2D p1 = c1 + r1 * sign * tangentDir;
+                    GeoPoint2D p1 = c1 + r1 * sign * normal;
 
                     // Tangent point on second circle
-                    GeoPoint2D p2 = c2 + r2 * tangentDir;
+                    GeoPoint2D p2 = c2 + r2 * normal;
 
                     tangents.Add(p1);
                     tangents.Add(p2);

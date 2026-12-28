@@ -87,5 +87,39 @@ namespace CADability.Tests
 
 			Assert.AreEqual(0, tangents.Length, "No tangents should exist between concentric circles.");
 		}
+
+		/// <summary>
+		/// The lines must be perpendicular to the radii at both ends. Points which are merely on the circles are not sufficient.
+		/// </summary>
+		[DataTestMethod]
+		[DataRow(0.0, 0.0, 10.0, 30.0, 0.0, 5.0, 4)]
+		[DataRow(0.0, 0.0, 5.0, 30.0, 0.0, 10.0, 4)]
+		[DataRow(3.0, -7.0, 12.0, -20.0, 25.0, 4.0, 4)]
+		[DataRow(3.0, -7.0, 8.0, -20.0, 25.0, 8.0, 4)]
+		[DataRow(0.0, 0.0, 10.0, 8.0, 6.0, 5.0, 2)] // intersecting circles: only the outer tangents
+		public void Tangents_ArePerpendicularToRadii(double x1, double y1, double r1, double x2, double y2, double r2, int count)
+		{
+			var circle1 = new Circle2D(new GeoPoint2D(x1, y1), r1);
+			var circle2 = new Circle2D(new GeoPoint2D(x2, y2), r2);
+
+			var tangents = Curves2D.TangentLines(circle1, circle2);
+
+			Assert.AreEqual(2 * count, tangents.Length);
+			for (int i = 0; i < tangents.Length; i += 2)
+			{
+				GeoVector2D dir = tangents[i + 1] - tangents[i];
+				Assert.AreEqual(r1, tangents[i] | circle1.Center, Tolerance);
+				Assert.AreEqual(r2, tangents[i + 1] | circle2.Center, Tolerance);
+				Assert.AreEqual(0.0, dir * (tangents[i] - circle1.Center), Tolerance, $"line {i / 2} not tangential to circle1");
+				Assert.AreEqual(0.0, dir * (tangents[i + 1] - circle2.Center), Tolerance, $"line {i / 2} not tangential to circle2");
+				// the outer tangents come first, they have both centers on the same side
+				bool outer = Geometry.OnSameSide(circle1.Center, circle2.Center, tangents[i], tangents[i + 1]);
+				Assert.AreEqual(i < 4, outer, $"line {i / 2}: unexpected order of outer and inner tangents");
+				for (int j = 0; j < i; j += 2)
+				{
+					Assert.IsTrue((tangents[i] | tangents[j]) > Tolerance, "solutions must be distinct");
+				}
+			}
+		}
 	}
 }
