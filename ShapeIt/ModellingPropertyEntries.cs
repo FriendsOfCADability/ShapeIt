@@ -1970,8 +1970,8 @@ namespace ShapeIt
                 IPropertyEntry curveProperties = (curve as IGeoObject).GetShowProperties(cadFrame);
                 curveProperties.Label = StringTable.GetString("Object.Properties", StringTable.Category.label);
                 if (curveProperties is IDisplayHotSpots dh) dh.HotspotChangedEvent += HotspotChanged;
-                if (curve is Path || curve is Polyline)
-                {
+                if (curve is Path || curve is Polyline || curve is Line || curve is Ellipse)
+                {   // lines and arcs only have entries, when they are connected with other curves
                     List<IPropertyEntry> pathEntries = GetPathModificationProperties((IGeoObject)curve, vw);
                     curveMenus.Add(pathEntries);
                     if (curveProperties is ShowPropertyPath showPropertyPath) showPropertyPath.VertexModifiedEvent += p => UpdatePathEntries(p, pathEntries);
@@ -2143,7 +2143,7 @@ namespace ShapeIt
         /// </summary>
         private void ShowModifiedPath(IGeoObject path, GeoPoint closeTo, IView vw)
         {
-            int index = PathTarget.Create(path)?.CreateParametricPath() is ParametricPath current && closeTo.IsValid ? PathFeedback.ClosestCurve(current, closeTo) : -1;
+            int index = PathTarget.Create(path, vw)?.CreateParametricPath() is ParametricPath current && closeTo.IsValid ? PathFeedback.ClosestCurve(current, closeTo) : -1;
             ShowModifiedPath(path, index, closeTo, vw);
         }
 
@@ -2162,7 +2162,7 @@ namespace ShapeIt
             }
             if (path == null || vw == null || !(path.Owner is Model)) return;
             // the index has no meaning, when curves have been inserted or removed
-            if (PathTarget.Create(path)?.CreateParametricPath() is ParametricPath current && current.Count != curveCount) ShowModifiedPath(path, touchingPoint, vw);
+            if (PathTarget.Create(path, vw)?.CreateParametricPath() is ParametricPath current && current.Count != curveCount) ShowModifiedPath(path, touchingPoint, vw);
             else ShowModifiedPath(path, index, touchingPoint, vw);
         }
 
@@ -2212,8 +2212,12 @@ namespace ShapeIt
                 bool selectVertex = selected is GeoPointProperty;
                 // the user may already have selected the next vertex
                 if (selected is GeoPointProperty vertex && vertex.UserData.ContainsData("Index")) vertexIndex = (int)vertex.UserData["Index"];
-                (IGeoObject? shownPath, int index, GeoPoint touchingPoint, _, _) = shownPathCurve;
-                if (shownPath != null && PathTarget.Current(shownPath) == path) ShowModifiedPath(path, index, touchingPoint, vw);
+                (IGeoObject? shownPath, int index, GeoPoint touchingPoint, _, int curveCount) = shownPathCurve;
+                if (shownPath != null && PathTarget.Current(shownPath) == path)
+                {   // the index has no meaning, when it refers to the polyline together with the curves connected to it
+                    if (path.CurveCount != curveCount) ShowModifiedPath(path, touchingPoint, vw);
+                    else ShowModifiedPath(path, index, touchingPoint, vw);
+                }
                 else ComposeModellingEntries(new GeoObjectList(currentlySelected.Select(PathTarget.Current)), vw, null);
                 if (propertyPage == null) return;
                 foreach (IPropertyEntry entry in subEntries.ToArray())
@@ -2233,6 +2237,7 @@ namespace ShapeIt
 
         /// <summary>
         /// The entries to modify distances, radii, angles and corners of a path or polyline. Which entries are offered depends on the single curve of the path, which was clicked.
+        /// A single selected line, arc or polyline, which is connected with other curves to an unambiguous path, is handled like this path.
         /// </summary>
         private List<IPropertyEntry> GetPathModificationProperties(IGeoObject path, IView vw)
         {
@@ -2240,10 +2245,11 @@ namespace ShapeIt
             int index = -1;
             GeoPoint touchingPoint = GeoPoint.Invalid;
             if (lastClickPickArea == null && modifiedPathCurve.path != path) return res; // not a single click
-            PathTarget target = PathTarget.Create(path)!;
-            ParametricPath parametricPath = target.CreateParametricPath();
+            PathTarget? target = PathTarget.Create(path, currentlySelected.Count == 1 ? vw : null);
+            if (target == null) return res;
+            ParametricPath? parametricPath = target.CreateParametricPath();
             if (parametricPath == null) return res; // straight or unsupported curves
-            if (lastClickPickArea != null) index = PathFeedback.CurveUnderCursor(parametricPath, lastClickPickArea, out touchingPoint);
+            if (lastClickPickArea != null) index = target.CurveUnderCursor(parametricPath, lastClickPickArea, out touchingPoint);
             else if (modifiedPathCurve.index < parametricPath.Count) (_, index, touchingPoint) = modifiedPathCurve;
             if (index < 0) return res;
             shownPathCurve = (path, index, touchingPoint, vw, parametricPath.Count);

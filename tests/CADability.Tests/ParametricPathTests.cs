@@ -1375,5 +1375,122 @@ namespace CADability.Tests
             Assert.AreEqual(8, path.CurveCount);
         }
         #endregion
+
+        #region connected curves
+        private static Polyline MakePolyline(params GeoPoint[] points)
+        {
+            Polyline polyline = Polyline.Construct();
+            polyline.SetPoints(points, false);
+            return polyline;
+        }
+
+        [TestMethod]
+        public void ConnectedCurvesMakeAClosedPath()
+        {   // a rectangle 40 x 20 with a rounded corner, the curves are neither ordered nor oriented
+            Line bottom = MakeLine(0, 0, 40, 0);
+            Line right = MakeLine(40, 15, 40, 0);
+            Ellipse arc = MakeArc(35, 15, 5, 0, 90);
+            Polyline rest = MakePolyline(new GeoPoint(0, 0), new GeoPoint(0, 20), new GeoPoint(35, 20));
+            Line unconnected = MakeLine(100, 0, 100, 50);
+            ICurve[] all = { rest, unconnected, arc, bottom, right };
+
+            foreach (ICurve start in new ICurve[] { bottom, right, arc, rest })
+            {
+                CurveChain chain = CurveChain.Create(start, all);
+                Assert.IsNotNull(chain);
+                Assert.IsTrue(chain.Path.IsClosed);
+                Assert.AreEqual(5, chain.Path.CurveCount);
+                Assert.AreEqual(4, chain.Members.Count);
+                Assert.IsFalse(chain.Members.Contains(unconnected));
+                Assert.AreEqual(start == rest ? 2 : 1, chain.IndexCount);
+                Assert.AreEqual(0.0, chain.Path.Curve(chain.FirstIndex).StartPoint | start.StartPoint, 1e-9);
+                Assert.AreEqual(0.0, chain.Path.Curve(chain.FirstIndex + chain.IndexCount - 1).EndPoint | start.EndPoint, 1e-9);
+                Assert.IsNotNull(ParametricPath.Create(chain.Path));
+            }
+            Assert.AreEqual(0.0, right.StartPoint | new GeoPoint(40, 15), 1e-9, "the original curves must not change");
+            Assert.IsNull(CurveChain.Create(unconnected, all));
+        }
+
+        [TestMethod]
+        public void ConnectedCurvesMakeAnOpenPath()
+        {
+            Line first = MakeLine(0, 10, 0, 0), middle = MakeLine(0, 0, 40, 0), last = MakeLine(40, 25, 40, 0);
+            CurveChain chain = CurveChain.Create(middle, new ICurve[] { last, first });
+            CollectionAssert.AreEqual(new ICurve[] { first, middle, last }, chain.Members.ToArray());
+            Assert.AreEqual(1, chain.FirstIndex);
+            Assert.IsFalse(chain.Path.IsClosed);
+            Assert.AreEqual(75.0, chain.Path.Length, 1e-9);
+            // connected at one end only
+            Assert.AreEqual(2, CurveChain.Create(first, new ICurve[] { middle }).Path.CurveCount);
+
+            Path rounded = ParametricPath.Create(chain.Path).RoundCorners(new[] { 0, 1 }, 5);
+            Assert.AreEqual(5, rounded.CurveCount);
+        }
+
+        [TestMethod]
+        public void AmbiguousConnectionsMakeNoPath()
+        {
+            Line first = MakeLine(0, 0, 40, 0), second = MakeLine(40, 0, 40, 20), third = MakeLine(40, 20, 0, 20);
+            Line branch = MakeLine(40, 20, 80, 20);
+            Assert.IsNotNull(CurveChain.Create(first, new ICurve[] { second, third }));
+            foreach (Line start in new[] { first, second, third, branch })
+            {
+                Assert.IsNull(CurveChain.Create(start, new ICurve[] { first, second, third, branch }));
+            }
+            // a closed curve through the common point is no branch
+            Ellipse circle = MakeArc(45, 0, 5, 180, 360);
+            Assert.AreEqual(3, CurveChain.Create(first, new ICurve[] { second, third, circle }).Members.Count);
+            Assert.IsNull(CurveChain.Create(circle, new ICurve[] { first }));
+        }
+
+        /// <summary>A view without any functionality. Without a ProjectedModel all layers are visible.</summary>
+        public class EmptyView : System.Reflection.DispatchProxy
+        {
+            protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args) => null;
+        }
+
+        /// <summary>
+        /// Modifying one of several connected curves replaces them by a path in a single undo step. PathTarget is internal, so it is used via reflection.
+        /// </summary>
+        [TestMethod]
+        public void ModifiedConnectedCurvesAreReplacedByAPath()
+        {
+            Project project = Project.CreateSimpleProject();
+            Model model = project.GetActiveModel();
+            Line first = MakeLine(0, 10, 0, 0), middle = MakeLine(0, 0, 40, 0), last = MakeLine(40, 25, 40, 0);
+            Line unconnected = MakeLine(100, 0, 100, 50);
+            foreach (Line line in new[] { first, middle, last, unconnected }) model.Add(line);
+            project.Undo.Clear();
+
+            Type type = typeof(ShapeIt.BRepRunner).Assembly.GetType("ShapeIt.PathTarget")!;
+            object? Create(IGeoObject geoObject, bool connect) => type.GetMethod("Create")!.Invoke(null,
+                new object?[] { geoObject, connect ? System.Reflection.DispatchProxy.Create<IView, EmptyView>() : null });
+            ParametricPath? GetPath(object target) => (ParametricPath?)type.GetMethod("CreateParametricPath")!.Invoke(target, null);
+            IGeoObject Current(IGeoObject geoObject) => (IGeoObject)type.GetMethod("Current")!.Invoke(null, new object[] { geoObject })!;
+
+            Assert.IsNull(Create(middle, false), "only when a single line is selected");
+            Assert.IsNull(GetPath(Create(unconnected, true)!));
+            object target = Create(middle, true)!;
+            Path rounded = GetPath(target)!.RoundCorners(new[] { 0, 1 }, 5);
+            type.GetMethod("Apply")!.Invoke(target, new object[] { rounded, project });
+
+            void AssertReplaced()
+            {
+                Assert.AreEqual(2, model.Count);
+                Path path = model.OfType<Path>().Single();
+                Assert.AreEqual(5, path.CurveCount);
+                foreach (Line line in new[] { first, middle, last }) Assert.AreSame(path, Current(line));
+            }
+            AssertReplaced();
+            Path replacing = model.OfType<Path>().Single();
+            Assert.IsTrue(project.Undo.UndoLastStep());
+            Assert.AreEqual(4, model.Count);
+            Assert.AreSame(middle, Current(replacing));
+            Assert.AreEqual(3, GetPath(Create(middle, true)!)!.Count);
+            Assert.IsFalse(project.Undo.CanUndo(), "must be a single undo step");
+            Assert.IsTrue(project.Undo.RedoLastStep());
+            AssertReplaced();
+        }
+        #endregion
     }
 }

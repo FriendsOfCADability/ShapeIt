@@ -103,7 +103,7 @@ namespace ShapeIt
 
         private bool OnMouseOverCorner(GeoObjectInput sender, IGeoObject[] geoObjects, bool up)
         {
-            if (!geoObjects.Contains(target.GeoObject)) return false;
+            if (!target.IsAmong(geoObjects)) return false;
             int pickRadius = Frame.GetIntSetting("Select.PickRadius", 5);
             Projection.PickArea pickArea = CurrentMouseView.Projection.GetPickSpace(new Rectangle(sender.currentMousePoint.X - pickRadius,
                 sender.currentMousePoint.Y - pickRadius, 2 * pickRadius, 2 * pickRadius));

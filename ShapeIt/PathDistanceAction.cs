@@ -127,7 +127,7 @@ namespace ShapeIt
         private int CurveUnderCursor(GeoObjectInput sender, IGeoObject[] geoObjects, out GeoPoint point)
         {
             point = GeoPoint.Invalid;
-            if (!geoObjects.Contains(target.GeoObject)) return -1;
+            if (!target.IsAmong(geoObjects)) return -1;
             int pickRadius = Frame.GetIntSetting("Select.PickRadius", 5);
             Projection.PickArea pickArea = CurrentMouseView.Projection.GetPickSpace(new Rectangle(sender.currentMousePoint.X - pickRadius,
                 sender.currentMousePoint.Y - pickRadius, 2 * pickRadius, 2 * pickRadius));
