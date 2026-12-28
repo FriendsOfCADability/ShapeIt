@@ -32,6 +32,59 @@ namespace CADability.UserInterface
         private IPropertyEntry polygonProperty; // nur gesetzt, wenn es ein Rechteck ist, die GroupProperty des Rechtecks
 
         private Plane referencePlane = Plane.Invalid;
+
+        private ShowPropertyPath replacingPath; // when a vertex has been modified and the polyline has been replaced by a path
+        private GeneralGeoPointAction vertexAction; // while a vertex is modified with the mouse
+        private IPropertyEntry keepTransitionsProperty;
+        /// <summary>
+        /// If this is set, moving a vertex converts the polyline to a path: the function is called with the first change. It must replace the polyline by
+        /// a path (see <see cref="Polyline.ToPath"/>) in the model and return this path or null, if this is not possible. This object is obsolete
+        /// after <see cref="ReplacedByPathEvent"/>.
+        /// </summary>
+        public Func<Polyline, Path> ReplaceByPath { get; set; }
+        /// <summary>
+        /// Raised when the modification of a vertex is finished and the polyline has been replaced by a path. The second parameter is the index of the vertex.
+        /// </summary>
+        public event Action<Path, int> ReplacedByPathEvent;
+        /// <summary>
+        /// Preserve perpendicular connections, when a vertex is moved. This is the same global setting as in <see cref="ShowPropertyPath.KeepTransitions"/>.
+        /// </summary>
+        public bool KeepTransitions
+        {
+            get => Settings.GlobalSettings.GetBoolValue("Action.KeepPathTransitions", true);
+            set => Settings.GlobalSettings.SetValue("Action.KeepPathTransitions", value);
+        }
+        private GeoPoint GetVertex(int index)
+        {
+            if (replacingPath == null) return polyline.GetPoint(index);
+            Path path = (replacingPath as IGeoObjectShowProperty).GetGeoObject() as Path;
+            return index < path.CurveCount ? path.Curve(index).StartPoint : path.EndPoint;
+        }
+        private void SetVertex(int index, GeoPoint p)
+        {
+            if (replacingPath == null && ReplaceByPath != null)
+            {
+                if (Precision.IsEqual(p, polyline.GetPoint(index))) return; // no change, keep the polyline
+                using (Frame.Project.Undo.UndoFrame) // replacing the polyline and moving the vertex is a single step
+                {
+                    Path path = ReplaceByPath(polyline);
+                    if (path != null)
+                    {
+                        replacingPath = new ShowPropertyPath(path, Frame);
+                        vertexAction?.SetIgnoreForSnap(path);
+                        replacingPath.SetVertex(index, p, vertexAction != null);
+                        return;
+                    }
+                }
+            }
+            if (replacingPath != null) replacingPath.SetVertex(index, p, vertexAction != null);
+            else polyline.SetPoint(index, p);
+        }
+        private void VertexModificationDone(int index)
+        {
+            vertexAction = null;
+            if (replacingPath != null) ReplacedByPathEvent?.Invoke((replacingPath as IGeoObjectShowProperty).GetGeoObject() as Path, index);
+        }
         private class VertexIndexedGeoPoint : IIndexedGeoPoint
         {
             ShowPropertyPolyline showPropertyPolyline; // nach außen
@@ -42,11 +95,11 @@ namespace CADability.UserInterface
             #region IIndexedGeoPoint Members
             public void SetGeoPoint(int Index, GeoPoint ThePoint)
             {
-                showPropertyPolyline.polyline.SetPoint(Index, ThePoint);
+                showPropertyPolyline.SetVertex(Index, ThePoint);
             }
             public GeoPoint GetGeoPoint(int Index)
             {
-                return showPropertyPolyline.polyline.GetPoint(Index);
+                return showPropertyPolyline.GetVertex(Index);
             }
             public void InsertGeoPoint(int Index, GeoPoint ThePoint)
             {
@@ -90,6 +143,7 @@ namespace CADability.UserInterface
             vertexProperty = new MultiGeoPointProperty(new VertexIndexedGeoPoint(this), "Polyline.Vertex", this.Frame);
             vertexProperty.ModifyWithMouseEvent += OnModifyVertexWithMouse;
             vertexProperty.GeoPointSelectionChangedEvent += OnPointsSelectionChanged;
+            vertexProperty.PointEditEndedEvent += VertexModificationDone;
             (vertexProperty as IPropertyEntry).PropertyEntryChangedStateEvent += OnVertexPropertyStateChanged;
             vertexProperty.PrependContextMenue = MenuResource.LoadMenuDefinition("MenuId.Path.Vertex", false, this);
 
@@ -388,7 +442,12 @@ namespace CADability.UserInterface
         {
             get
             {
-                return PropertyEntryImpl.Concat(subEntries, attributeProperties);
+                if (ReplaceByPath == null) return PropertyEntryImpl.Concat(subEntries, attributeProperties);
+                if (keepTransitionsProperty == null) keepTransitionsProperty = new BooleanProperty(this, nameof(KeepTransitions), "Path.KeepTransitions", "YesNo.Values");
+                List<IPropertyEntry> res = new List<IPropertyEntry>(subEntries);
+                res.Insert(res.Count - 1, keepTransitionsProperty); // the vertices are always the last entry
+                res.AddRange(attributeProperties);
+                return res.ToArray();
             }
         }
         public override void Added(IPropertyPage page)
@@ -429,6 +488,8 @@ namespace CADability.UserInterface
             gpa.UserData.Add("Index", index);
             gpa.GeoPointProperty = sender as GeoPointProperty;
             gpa.SetGeoPointEvent += OnSetPoint;
+            gpa.ActionDoneEvent += a => VertexModificationDone(index);
+            vertexAction = gpa;
             Frame.SetAction(gpa);
             return false;
         }
@@ -436,7 +497,7 @@ namespace CADability.UserInterface
         private void OnSetPoint(GeneralGeoPointAction sender, GeoPoint newValue)
         {
             int index = (int)sender.UserData.GetData("Index");
-            polyline.SetPoint(index, newValue);
+            SetVertex(index, newValue);
         }
 
         private void OnPointsSelectionChanged(GeoPointProperty sender, bool isSelected)

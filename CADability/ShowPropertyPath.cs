@@ -319,6 +319,14 @@ namespace CADability.UserInterface
 			//}
 			// path.SetPoint(indexEndPoint, indexStartPoint, p);
 		}
+		/// <summary>
+		/// Moves a vertex like the vertex properties do. Used when a polyline is replaced by a path while its vertices are modified.
+		/// </summary>
+		internal void SetVertex(int index, GeoPoint p, bool dragging)
+		{
+			isDragging = dragging;
+			OnSetVertexPoint(index, p);
+		}
 		private void ModifyVertexWithMouse(IPropertyEntry sender, bool startModifying)
 		{
 			modifiedVertex = (-1, null);

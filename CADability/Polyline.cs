@@ -58,6 +58,29 @@ namespace CADability.GeoObject
             planarState = PlanarState.Unknown;
             if (Constructed != null) Constructed(this);
         }
+        /// <summary>
+        /// Creates a path from this polyline with the same geometry and the same attributes. Each edge of the polyline becomes a line.
+        /// </summary>
+        /// <returns>The path or null, if all vertices are identical</returns>
+        public Path ToPath()
+        {
+            List<ICurve> lines = new List<ICurve>();
+            GeoPoint last = vertex[0];
+            for (int i = 1; i < (closed ? vertex.Length + 1 : vertex.Length); i++)
+            {
+                GeoPoint next = vertex[i % vertex.Length];
+                if (Precision.IsEqual(last, next)) continue; // a path must not contain empty lines
+                Line line = Line.Construct();
+                line.SetTwoPoints(last, next);
+                lines.Add(line);
+                last = next;
+            }
+            if (lines.Count == 0) return null;
+            Path res = Path.Construct();
+            if (!res.Set(lines.ToArray())) return null;
+            res.CopyAttributes(this);
+            return res;
+        }
         #region allgemeine Manipulation
         public void AddPoint(GeoPoint p)
         {

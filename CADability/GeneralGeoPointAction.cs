@@ -58,6 +58,11 @@ namespace CADability.Actions
                 base.IgnoreForSnap = new GeoObjectList(ignoreSnap);
             }
         }
+        /// <summary>The modified object has been replaced by another object, which must not be used for snapping</summary>
+        internal void SetIgnoreForSnap(IGeoObject ignoreSnap)
+        {
+            base.IgnoreForSnap = new GeoObjectList(ignoreSnap);
+        }
         public delegate void SetGeoPointDelegate(GeneralGeoPointAction sender, GeoPoint NewValue);
         public delegate void ActionDoneDelegate(GeneralGeoPointAction sender);
         public event SetGeoPointDelegate SetGeoPointEvent;

@@ -19,7 +19,7 @@ namespace ShapeIt
         private static double lastRadius = 0.0;
         private static double lastChamfer = 0.0;
 
-        private readonly Path path; // the path in the model, which will be modified
+        private readonly PathTarget target; // the path or polyline in the model, which will be modified
         private readonly ParametricPath parametricPath; // for the original geometry of the path
         private readonly List<int> corners;
         private readonly bool round; // true: rounding, false: chamfer
@@ -29,13 +29,13 @@ namespace ShapeIt
         private Path? result; // the modified path or null, if there is no valid result
         private readonly Feedback feedback;
 
-        /// <param name="path">The path in the model</param>
-        /// <param name="parametricPath">Created from this path, the indices refer to this object</param>
+        /// <param name="target">The path or polyline in the model</param>
+        /// <param name="parametricPath">Created from this object, the indices refer to this object</param>
         /// <param name="corners">The corners to modify</param>
         /// <param name="round">true: insert arcs, false: insert lines</param>
-        public PathCornerAction(Path path, ParametricPath parametricPath, int[] corners, bool round)
+        public PathCornerAction(PathTarget target, ParametricPath parametricPath, int[] corners, bool round)
         {
-            this.path = path;
+            this.target = target;
             this.parametricPath = parametricPath;
             this.corners = new List<int>(corners);
             this.round = round;
@@ -103,7 +103,7 @@ namespace ShapeIt
 
         private bool OnMouseOverCorner(GeoObjectInput sender, IGeoObject[] geoObjects, bool up)
         {
-            if (!geoObjects.Contains(path)) return false;
+            if (!geoObjects.Contains(target.GeoObject)) return false;
             int pickRadius = Frame.GetIntSetting("Select.PickRadius", 5);
             Projection.PickArea pickArea = CurrentMouseView.Projection.GetPickSpace(new Rectangle(sender.currentMousePoint.X - pickRadius,
                 sender.currentMousePoint.Y - pickRadius, 2 * pickRadius, 2 * pickRadius));
@@ -157,10 +157,7 @@ namespace ShapeIt
             {
                 if (round) lastRadius = length;
                 else lastChamfer = length;
-                using (Frame.Project.Undo.UndoFrame)
-                {
-                    path.CopyGeometry(result);
-                }
+                target.Apply(result, Frame.Project);
             }
             base.OnDone();
         }

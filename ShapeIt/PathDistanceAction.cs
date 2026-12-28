@@ -17,7 +17,7 @@ namespace ShapeIt
     /// </summary>
     internal class PathDistanceAction : ConstructAction
     {
-        private readonly Path path; // the path in the model, which will be modified
+        private readonly PathTarget target; // the path or polyline in the model, which will be modified
         private readonly ParametricPath parametricPath; // for the original geometry of the path
         private int first; // the distance is measured from this curve, -1: must be selected by the user
         private readonly int second; // to this curve, which is usually the curve which was clicked
@@ -33,16 +33,16 @@ namespace ShapeIt
 
         private LengthInput distanceInput = null!;
 
-        /// <param name="path">The path in the model</param>
-        /// <param name="parametricPath">Created from this path, the indices refer to this object</param>
+        /// <param name="target">The path or polyline in the model</param>
+        /// <param name="parametricPath">Created from this object, the indices refer to this object</param>
         /// <param name="first">Index of the first curve or -1, if this curve has to be selected by the user</param>
         /// <param name="second">Index of the second curve</param>
         /// <param name="arcDistance">How to measure the distance of arcs</param>
         /// <param name="mode">Which curve should move</param>
         /// <param name="touchingPoint">Where the path was clicked</param>
-        public PathDistanceAction(Path path, ParametricPath parametricPath, int first, int second, ArcDistance arcDistance, DistanceMode mode, GeoPoint touchingPoint)
+        public PathDistanceAction(PathTarget target, ParametricPath parametricPath, int first, int second, ArcDistance arcDistance, DistanceMode mode, GeoPoint touchingPoint)
         {
-            this.path = path;
+            this.target = target;
             this.parametricPath = parametricPath;
             this.first = first;
             this.second = second;
@@ -127,7 +127,7 @@ namespace ShapeIt
         private int CurveUnderCursor(GeoObjectInput sender, IGeoObject[] geoObjects, out GeoPoint point)
         {
             point = GeoPoint.Invalid;
-            if (!geoObjects.Contains(path)) return -1;
+            if (!geoObjects.Contains(target.GeoObject)) return -1;
             int pickRadius = Frame.GetIntSetting("Select.PickRadius", 5);
             Projection.PickArea pickArea = CurrentMouseView.Projection.GetPickSpace(new Rectangle(sender.currentMousePoint.X - pickRadius,
                 sender.currentMousePoint.Y - pickRadius, 2 * pickRadius, 2 * pickRadius));
@@ -210,10 +210,7 @@ namespace ShapeIt
         {
             if (result != null)
             {
-                using (Frame.Project.Undo.UndoFrame)
-                {
-                    path.CopyGeometry(result);
-                }
+                target.Apply(result, Frame.Project);
             }
             base.OnDone();
         }

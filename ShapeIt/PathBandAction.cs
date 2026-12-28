@@ -15,7 +15,7 @@ namespace ShapeIt
     /// </summary>
     internal class PathBandAction : ConstructAction
     {
-        private readonly Path path; // the path in the model, which will be modified
+        private readonly PathTarget target; // the path or polyline in the model, which will be modified
         private readonly ParametricPath parametricPath; // for the original geometry of the path
         private readonly bool isAngle;
         private readonly string titleId;
@@ -27,12 +27,12 @@ namespace ShapeIt
         private Path? result; // the modified path or null, if there is no valid result
         private readonly Feedback feedback;
 
-        private PathBandAction(Path path, ParametricPath parametricPath, double value, bool isAngle, DistanceMode mode,
+        private PathBandAction(PathTarget target, ParametricPath parametricPath, double value, bool isAngle, DistanceMode mode,
             Func<double, DistanceMode, Path?> modify, Action<Feedback, ParametricPath, DistanceMode, IView> addFeedback, string titleId = "Constr.Path.Band", bool hasMode = true)
         {
             this.titleId = titleId;
             this.hasMode = hasMode;
-            this.path = path;
+            this.target = target;
             this.parametricPath = parametricPath;
             this.value = value;
             this.isAngle = isAngle;
@@ -44,34 +44,34 @@ namespace ShapeIt
         }
 
         /// <summary>Modifies the width of the band, the center line is preserved by default</summary>
-        /// <param name="path">The path in the model</param>
-        /// <param name="parametricPath">Created from this path</param>
+        /// <param name="target">The path or polyline in the model</param>
+        /// <param name="parametricPath">Created from this object</param>
         /// <param name="band">The band in <paramref name="parametricPath"/></param>
-        public static PathBandAction Width(Path path, ParametricPath parametricPath, ParametricPath.Band band)
+        public static PathBandAction Width(PathTarget target, ParametricPath parametricPath, ParametricPath.Band band)
         {
-            return new PathBandAction(path, parametricPath, band.Width, false, DistanceMode.Symmetric,
+            return new PathBandAction(target, parametricPath, band.Width, false, DistanceMode.Symmetric,
                 (width, mode) => parametricPath.ModifyBandWidth(band, width, mode),
                 (feedback, toShow, mode, vw) => PathFeedback.AddBand(feedback, toShow, band, mode, vw));
         }
 
         /// <summary>Extends the path like a telescope or modifies the angle of a bend</summary>
-        /// <param name="path">The path in the model</param>
-        /// <param name="parametricPath">Created from this path</param>
+        /// <param name="target">The path or polyline in the model</param>
+        /// <param name="parametricPath">Created from this object</param>
         /// <param name="telescope">The position in <paramref name="parametricPath"/></param>
-        public static PathBandAction Telescope(Path path, ParametricPath parametricPath, ParametricPath.Telescope telescope)
+        public static PathBandAction Telescope(PathTarget target, ParametricPath parametricPath, ParametricPath.Telescope telescope)
         {
-            return new PathBandAction(path, parametricPath, telescope.Value, telescope.IsBend, DistanceMode.MoveSecond,
+            return new PathBandAction(target, parametricPath, telescope.Value, telescope.IsBend, DistanceMode.MoveSecond,
                 (value, mode) => parametricPath.ModifyTelescope(telescope, value, mode),
                 (feedback, toShow, mode, vw) => PathFeedback.AddTelescope(feedback, toShow, telescope, mode, vw));
         }
 
         /// <summary>Rotates a line around the corner or the center of the rounding, which connects it with the adjacent line</summary>
-        /// <param name="path">The path in the model</param>
-        /// <param name="parametricPath">Created from this path</param>
+        /// <param name="target">The path or polyline in the model</param>
+        /// <param name="parametricPath">Created from this object</param>
         /// <param name="angle">The angle in <paramref name="parametricPath"/></param>
-        public static PathBandAction LineAngle(Path path, ParametricPath parametricPath, ParametricPath.LineAngle angle)
+        public static PathBandAction LineAngle(PathTarget target, ParametricPath parametricPath, ParametricPath.LineAngle angle)
         {
-            return new PathBandAction(path, parametricPath, angle.Value, true, DistanceMode.MoveSecond,
+            return new PathBandAction(target, parametricPath, angle.Value, true, DistanceMode.MoveSecond,
                 (value, mode) => parametricPath.ModifyLineAngle(angle, value),
                 (feedback, toShow, mode, vw) => PathFeedback.AddLineAngle(feedback, toShow, angle, vw), "Constr.Path.LineAngle", false);
         }
@@ -144,10 +144,7 @@ namespace ShapeIt
         {
             if (result != null)
             {
-                using (Frame.Project.Undo.UndoFrame)
-                {
-                    path.CopyGeometry(result);
-                }
+                target.Apply(result, Frame.Project);
             }
             base.OnDone();
         }

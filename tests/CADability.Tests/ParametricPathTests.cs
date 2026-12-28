@@ -1307,5 +1307,73 @@ namespace CADability.Tests
             Assert.IsNull(pp.GetBand(0, GeoPoint.Invalid));
         }
         #endregion
+
+        #region polylines
+        private static Polyline MakePolylineObject(bool closed, params GeoPoint[] points)
+        {
+            Polyline res = Polyline.Construct();
+            res.SetPoints(points, closed);
+            return res;
+        }
+
+        [TestMethod]
+        public void Polyline_ToPath()
+        {
+            GeoPoint[] points = { new GeoPoint(0, 0, 0), new GeoPoint(40, 0, 0), new GeoPoint(40, 20, 0), new GeoPoint(0, 20, 5) };
+            foreach (bool closed in new[] { false, true })
+            {
+                Polyline polyline = MakePolylineObject(closed, points);
+                polyline.Layer = new CADability.Attribute.Layer("test");
+                polyline.ColorDef = new CADability.Attribute.ColorDef("red", CADability.Substitutes.Color.Red);
+                polyline.UserData.Add("key", "value");
+                Path path = polyline.ToPath();
+                Assert.AreEqual(closed ? 4 : 3, path.CurveCount);
+                Assert.AreEqual(closed, path.IsClosed);
+                Assert.IsTrue(path.Curves.All(c => c is Line));
+                for (int i = 0; i < path.CurveCount; i++) Assert.IsTrue((path.Curve(i).StartPoint | points[i]) < 1e-12);
+                Assert.IsTrue((path.EndPoint | points[closed ? 0 : 3]) < 1e-12);
+                Assert.AreSame(polyline.Layer, path.Layer);
+                Assert.AreSame(polyline.ColorDef, path.ColorDef);
+                Assert.AreEqual("value", path.UserData["key"]);
+            }
+        }
+
+        [TestMethod]
+        public void Polyline_ToPath_SkipsEmptyLines()
+        {
+            Polyline polyline = MakePolylineObject(true, new GeoPoint(0, 0, 0), new GeoPoint(40, 0, 0), new GeoPoint(40, 20, 0));
+            polyline.InsertPoint(1, new GeoPoint(40, 0, 0));
+            Path path = polyline.ToPath();
+            Assert.AreEqual(3, path.CurveCount);
+            Assert.IsTrue(path.IsClosed);
+        }
+
+        /// <summary>A modified polyline is replaced by a path. This is a single step for undo and redo</summary>
+        [TestMethod]
+        public void Polyline_ReplacedByPath_Undo()
+        {
+            Project project = Project.CreateSimpleProject();
+            Model model = project.GetActiveModel();
+            Polyline polyline = MakePolylineObject(true, new GeoPoint(0, 0, 0), new GeoPoint(40, 0, 0), new GeoPoint(40, 20, 0), new GeoPoint(0, 20, 0));
+            model.Add(polyline);
+            ParametricPath pp = ParametricPath.Create(polyline.ToPath());
+            Path rounded = pp.RoundCorners(pp.GetCorners(), 5);
+            Path path = polyline.ToPath();
+            using (project.Undo.UndoFrame)
+            {
+                model.Remove(polyline);
+                model.Add(path);
+                path.CopyGeometry(rounded);
+            }
+            Assert.AreEqual(8, model.AllObjects.OfType<Path>().Single().CurveCount);
+            project.Undo.UndoLastStep();
+            Assert.AreSame(polyline, model.AllObjects.Single());
+            Assert.AreEqual(4, polyline.PointCount);
+            Assert.IsNull(path.Owner as Model);
+            project.Undo.RedoLastStep();
+            Assert.AreSame(path, model.AllObjects.Single());
+            Assert.AreEqual(8, path.CurveCount);
+        }
+        #endregion
     }
 }

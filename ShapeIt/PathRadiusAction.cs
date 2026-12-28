@@ -14,7 +14,7 @@ namespace ShapeIt
     /// </summary>
     internal class PathRadiusAction : ConstructAction
     {
-        private readonly Path path; // the path in the model, which will be modified
+        private readonly PathTarget target; // the path or polyline in the model, which will be modified
         private readonly ParametricPath parametricPath; // for the original geometry of the path
         private readonly int[] arcs; // all these arcs get the new radius
         private readonly int[] coupledArcs; // the opposite arcs in a band, which are also modified
@@ -24,14 +24,14 @@ namespace ShapeIt
         private Path? result; // the modified path or null, if there is no valid result
         private readonly Feedback feedback;
 
-        /// <param name="path">The path in the model</param>
-        /// <param name="parametricPath">Created from this path, the indices refer to this object</param>
+        /// <param name="target">The path or polyline in the model</param>
+        /// <param name="parametricPath">Created from this object, the indices refer to this object</param>
         /// <param name="arcs">Indices of the arcs to modify</param>
         /// <param name="touchedArc">One of these arcs, where the radius is displayed</param>
         /// <param name="keepCenter">true: the center is fixed, false: the connected curves are fixed</param>
-        public PathRadiusAction(Path path, ParametricPath parametricPath, int[] arcs, int touchedArc, bool keepCenter)
+        public PathRadiusAction(PathTarget target, ParametricPath parametricPath, int[] arcs, int touchedArc, bool keepCenter)
         {
-            this.path = path;
+            this.target = target;
             this.parametricPath = parametricPath;
             this.arcs = arcs;
             coupledArcs = parametricPath.GetCoupledArcs(arcs);
@@ -94,10 +94,7 @@ namespace ShapeIt
         {
             if (result != null)
             {
-                using (Frame.Project.Undo.UndoFrame)
-                {
-                    path.CopyGeometry(result);
-                }
+                target.Apply(result, Frame.Project);
             }
             base.OnDone();
         }

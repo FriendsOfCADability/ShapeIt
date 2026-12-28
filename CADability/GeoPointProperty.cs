@@ -318,6 +318,13 @@ namespace CADability.UserInterface
                     {
                         DecimalDigits = Frame.GetIntSetting("Formatting.Coordinate.ComponentsDigits", 3),
                     };
+                    foreach (IPropertyEntry component in subItems)
+                    {   // editing a component also is editing the point
+                        component.PropertyEntryChangedStateEvent += (sender, args) =>
+                        {
+                            if (args.EventState == StateChangedArgs.State.EditEnded) PropertyEntryChangedState(args);
+                        };
+                    }
                 }
                 return subItems;
             }

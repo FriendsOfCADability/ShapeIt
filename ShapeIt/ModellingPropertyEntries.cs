@@ -1970,11 +1970,16 @@ namespace ShapeIt
                 IPropertyEntry curveProperties = (curve as IGeoObject).GetShowProperties(cadFrame);
                 curveProperties.Label = StringTable.GetString("Object.Properties", StringTable.Category.label);
                 if (curveProperties is IDisplayHotSpots dh) dh.HotspotChangedEvent += HotspotChanged;
-                if (curve is Path modelPath)
+                if (curve is Path || curve is Polyline)
                 {
-                    List<IPropertyEntry> pathEntries = GetPathModificationProperties(modelPath, vw);
+                    List<IPropertyEntry> pathEntries = GetPathModificationProperties((IGeoObject)curve, vw);
                     curveMenus.Add(pathEntries);
                     if (curveProperties is ShowPropertyPath showPropertyPath) showPropertyPath.VertexModifiedEvent += p => UpdatePathEntries(p, pathEntries);
+                    if (curveProperties is ShowPropertyPolyline showPropertyPolyline)
+                    {   // a modified polyline becomes a path
+                        showPropertyPolyline.ReplaceByPath = PathTarget.ReplaceByPath;
+                        showPropertyPolyline.ReplacedByPathEvent += (p, vertexIndex) => ShowReplacingPath(p, vertexIndex, vw);
+                    }
                 }
                 curveMenus.Add(curveProperties);
             }
@@ -2110,16 +2115,17 @@ namespace ShapeIt
                 curveMenus.Add(toSphere);
             }
             if (curve is Path path) curveMenus.Add(GetPlanarPathProperties(path, vw, false));
+            else if (curve is Polyline polyline && polyline.ToPath() is Path polylinePath) curveMenus.Add(GetPlanarPathProperties(polylinePath, vw, false));
             return curveMenus;
         }
 
-        private (Path? path, int index, GeoPoint touchingPoint) modifiedPathCurve = (null, -1, GeoPoint.Invalid); // the clicked curve of a path, which has just been modified
-        private (Path? path, int index, GeoPoint touchingPoint, IView? view, int curveCount) shownPathCurve = (null, -1, GeoPoint.Invalid, null, 0); // the curve of a path, whose modification entries are shown
+        private (IGeoObject? path, int index, GeoPoint touchingPoint) modifiedPathCurve = (null, -1, GeoPoint.Invalid); // the clicked curve of a path or polyline, which has just been modified
+        private (IGeoObject? path, int index, GeoPoint touchingPoint, IView? view, int curveCount) shownPathCurve = (null, -1, GeoPoint.Invalid, null, 0); // the curve of a path, whose modification entries are shown
 
         /// <summary>
         /// The path has changed: shows the entries for the same curve of the path with the new values.
         /// </summary>
-        private void ShowModifiedPath(Path path, int index, GeoPoint touchingPoint, IView vw)
+        private void ShowModifiedPath(IGeoObject path, int index, GeoPoint touchingPoint, IView vw)
         {
             modifiedPathCurve = (path, index, touchingPoint);
             try
@@ -2135,21 +2141,28 @@ namespace ShapeIt
         /// <summary>
         /// The number of curves of the path has changed: shows the entries for the curve, which is closest to the point
         /// </summary>
-        private void ShowModifiedPath(Path path, GeoPoint closeTo, IView vw)
+        private void ShowModifiedPath(IGeoObject path, GeoPoint closeTo, IView vw)
         {
-            int index = ParametricPath.Create(path) is ParametricPath current && closeTo.IsValid ? PathFeedback.ClosestCurve(current, closeTo) : -1;
+            int index = PathTarget.Create(path)?.CreateParametricPath() is ParametricPath current && closeTo.IsValid ? PathFeedback.ClosestCurve(current, closeTo) : -1;
             ShowModifiedPath(path, index, closeTo, vw);
         }
 
         /// <summary>
         /// Undo and redo change the geometry of a path, but keep the object and hence the selection: update the values in the entries.
+        /// If a polyline has been replaced by a path (or vice versa), the new object is shown.
         /// </summary>
         private void UpdatePathEntriesAfterUndo()
         {
-            (Path? path, int index, GeoPoint touchingPoint, IView? vw, int curveCount) = shownPathCurve;
+            (IGeoObject? path, int index, GeoPoint touchingPoint, IView? vw, int curveCount) = shownPathCurve;
+            if (path != null) path = PathTarget.Current(path);
+            else if (currentlySelected.Any(go => PathTarget.Current(go) != go))
+            {   // not selected by a single click
+                ComposeModellingEntries(new GeoObjectList(currentlySelected.Select(PathTarget.Current)), cadFrame.ActiveView, null);
+                return;
+            }
             if (path == null || vw == null || !(path.Owner is Model)) return;
             // the index has no meaning, when curves have been inserted or removed
-            if (ParametricPath.Create(path) is ParametricPath current && current.Count != curveCount) ShowModifiedPath(path, touchingPoint, vw);
+            if (PathTarget.Create(path)?.CreateParametricPath() is ParametricPath current && current.Count != curveCount) ShowModifiedPath(path, touchingPoint, vw);
             else ShowModifiedPath(path, index, touchingPoint, vw);
         }
 
@@ -2159,7 +2172,7 @@ namespace ShapeIt
         /// </summary>
         private void UpdatePathEntries(Path path, List<IPropertyEntry> entries)
         {
-            (Path? shownPath, int index, GeoPoint touchingPoint, IView? vw, _) = shownPathCurve;
+            (IGeoObject? shownPath, int index, GeoPoint touchingPoint, IView? vw, _) = shownPathCurve;
             if (shownPath != path || vw == null) return;
             PickArea? savedPickArea = lastClickPickArea;
             List<IPropertyEntry> updated;
@@ -2187,15 +2200,48 @@ namespace ShapeIt
         }
 
         /// <summary>
-        /// The entries to modify distances, radii, angles and corners of a path. Which entries are offered depends on the single curve of the path, which was clicked.
+        /// A vertex of a polyline has been modified in its properties and the polyline has been replaced by a path: shows the entries of this path.
+        /// The properties stay open and the vertex stays selected.
         /// </summary>
-        private List<IPropertyEntry> GetPathModificationProperties(Path path, IView vw)
+        private void ShowReplacingPath(Path path, int vertexIndex, IView vw)
+        {
+            void Show()
+            {
+                if (!(path.Owner is Model) || !(cadFrame.ActiveAction is SelectAction)) return;
+                IPropertyEntry? selected = propertyPage?.GetCurrentSelection();
+                bool selectVertex = selected is GeoPointProperty;
+                // the user may already have selected the next vertex
+                if (selected is GeoPointProperty vertex && vertex.UserData.ContainsData("Index")) vertexIndex = (int)vertex.UserData["Index"];
+                (IGeoObject? shownPath, int index, GeoPoint touchingPoint, _, _) = shownPathCurve;
+                if (shownPath != null && PathTarget.Current(shownPath) == path) ShowModifiedPath(path, index, touchingPoint, vw);
+                else ComposeModellingEntries(new GeoObjectList(currentlySelected.Select(PathTarget.Current)), vw, null);
+                if (propertyPage == null) return;
+                foreach (IPropertyEntry entry in subEntries.ToArray())
+                {
+                    ShowPropertyPath? properties = entry.SubItems.OfType<ShowPropertyPath>().FirstOrDefault(p => ((IGeoObjectShowProperty)p).GetGeoObject() == path);
+                    if (properties == null) continue;
+                    propertyPage.OpenSubEntries(entry, true);
+                    propertyPage.OpenSubEntries(properties, true);
+                    IPropertyEntry? toSelect = properties.SubItems.OfType<GeoPointProperty>().ElementAtOrDefault(vertexIndex);
+                    if (selectVertex && toSelect != null) propertyPage.SelectEntry(toSelect);
+                }
+            }
+            // not immediately, because the property page is just processing the end of the modification
+            if (System.Threading.SynchronizationContext.Current is System.Threading.SynchronizationContext context) context.Post(_ => Show(), null);
+            else Show();
+        }
+
+        /// <summary>
+        /// The entries to modify distances, radii, angles and corners of a path or polyline. Which entries are offered depends on the single curve of the path, which was clicked.
+        /// </summary>
+        private List<IPropertyEntry> GetPathModificationProperties(IGeoObject path, IView vw)
         {
             List<IPropertyEntry> res = new List<IPropertyEntry>();
             int index = -1;
             GeoPoint touchingPoint = GeoPoint.Invalid;
             if (lastClickPickArea == null && modifiedPathCurve.path != path) return res; // not a single click
-            ParametricPath parametricPath = ParametricPath.Create(path);
+            PathTarget target = PathTarget.Create(path)!;
+            ParametricPath parametricPath = target.CreateParametricPath();
             if (parametricPath == null) return res; // straight or unsupported curves
             if (lastClickPickArea != null) index = PathFeedback.CurveUnderCursor(parametricPath, lastClickPickArea, out touchingPoint);
             else if (modifiedPathCurve.index < parametricPath.Count) (_, index, touchingPoint) = modifiedPathCurve;
@@ -2216,7 +2262,7 @@ namespace ShapeIt
                 entry.ExecuteMenu = (frame) =>
                 {
                     // the path may have been modified since the entries were created, e.g. by its properties
-                    ParametricPath current = ParametricPath.Create(path);
+                    ParametricPath current = target.CreateParametricPath();
                     if (current == null || current.Count != parametricPath.Count) return false;
                     return execute(current, frame);
                 };
@@ -2235,7 +2281,7 @@ namespace ShapeIt
             }
             void AddEntry(string resourceId, string label, System.Action showFeedback, Func<ParametricPath, ConstructAction?> createAction)
             {
-                AddActionEntry(resourceId, label, showFeedback, createAction, success => ShowModifiedPath(path, index, touchingPoint, vw));
+                AddActionEntry(resourceId, label, showFeedback, createAction, success => ShowModifiedPath(target.GeoObject, index, touchingPoint, vw));
             }
             string Format(double value) => value.ToString("f" + cadFrame.GetIntSetting("Formatting.Coordinate.Digits", 3));
 
@@ -2244,7 +2290,7 @@ namespace ShapeIt
             {
                 AddEntry("MenuId.Path.BandWidth", StringTable.GetFormattedString("MenuId.Path.BandWidth", Format(band.Width)),
                     () => PathFeedback.AddBand(feedback, parametricPath, band, ParametricPath.DistanceMode.Symmetric, vw),
-                    current => current.GetBand(index, touchingPoint) is ParametricPath.Band currentBand ? PathBandAction.Width(path, current, currentBand) : null);
+                    current => current.GetBand(index, touchingPoint) is ParametricPath.Band currentBand ? PathBandAction.Width(target, current, currentBand) : null);
             }
             ParametricPath.Telescope telescope = parametricPath.GetTelescope(index, touchingPoint);
             if (telescope != null)
@@ -2252,7 +2298,7 @@ namespace ShapeIt
                 string resourceId = telescope.IsBend ? "MenuId.Path.BendAngle" : "MenuId.Path.Telescope";
                 AddEntry(resourceId, StringTable.GetFormattedString(resourceId, Format(telescope.IsBend ? telescope.Value * 180 / Math.PI : telescope.Value)),
                     () => PathFeedback.AddTelescope(feedback, parametricPath, telescope, ParametricPath.DistanceMode.MoveSecond, vw),
-                    current => current.GetTelescope(index, touchingPoint) is ParametricPath.Telescope currentTelescope ? PathBandAction.Telescope(path, current, currentTelescope) : null);
+                    current => current.GetTelescope(index, touchingPoint) is ParametricPath.Telescope currentTelescope ? PathBandAction.Telescope(target, current, currentTelescope) : null);
             }
 
             ParametricPath.LineAngle lineAngle = parametricPath.GetLineAngle(index, touchingPoint);
@@ -2260,7 +2306,7 @@ namespace ShapeIt
             {
                 AddEntry("MenuId.Path.LineAngle", StringTable.GetFormattedString("MenuId.Path.LineAngle", Format(lineAngle.Value * 180 / Math.PI)),
                     () => PathFeedback.AddLineAngle(feedback, parametricPath, lineAngle, vw),
-                    current => current.GetLineAngle(index, touchingPoint) is ParametricPath.LineAngle currentAngle ? PathBandAction.LineAngle(path, current, currentAngle) : null);
+                    current => current.GetLineAngle(index, touchingPoint) is ParametricPath.LineAngle currentAngle ? PathBandAction.LineAngle(target, current, currentAngle) : null);
             }
 
             foreach (ParametricPath.DistanceProposal proposal in parametricPath.GetDistanceProposals(index))
@@ -2275,7 +2321,7 @@ namespace ShapeIt
                     feedback.BackFaces.AddRange(PathFeedback.Curves(parametricPath, new[] { proposal.First }));
                     feedback.Arrows.AddRange(PathFeedback.DistanceArrow(parametricPath, proposal.First, proposal.Second, proposal.ArcDistance, touchingPoint, vw,
                         proposal.Mode == ParametricPath.DistanceMode.Symmetric ? FeedbackArrow.ArrowFlags.firstRed | FeedbackArrow.ArrowFlags.secondRed : FeedbackArrow.ArrowFlags.secondRed));
-                }, current => new PathDistanceAction(path, current, proposal.First, proposal.Second, proposal.ArcDistance, proposal.Mode, touchingPoint));
+                }, current => new PathDistanceAction(target, current, proposal.First, proposal.Second, proposal.ArcDistance, proposal.Mode, touchingPoint));
             }
 
             if (parametricPath.Path.Curve(index) is Ellipse arc)
@@ -2287,7 +2333,7 @@ namespace ShapeIt
                         feedback.FrontFaces.AddRange(PathFeedback.Curves(parametricPath, arcs));
                         feedback.BackFaces.AddRange(PathFeedback.Curves(parametricPath, parametricPath.GetCoupledArcs(arcs)));
                         feedback.Arrows.AddRange(PathFeedback.RadiusArrow(parametricPath, index, vw));
-                    }, current => new PathRadiusAction(path, current, arcs, index, keepCenter));
+                    }, current => new PathRadiusAction(target, current, arcs, index, keepCenter));
                 }
                 int[] single = new[] { index };
                 bool preferCenter = !parametricPath.IsCorner(index); // e.g. a slotted hole: the most probable modification comes first
@@ -2315,8 +2361,8 @@ namespace ShapeIt
                 GeoPoint closeTo = corners.Length == 1 ? parametricPath.GetCornerPoint(corners[0]) : touchingPoint;
                 AddActionEntry(resourceId, StringTable.GetFormattedString(resourceId, corners.Length),
                     () => feedback.FrontFaces.AddRange(PathFeedback.CornerMarks(parametricPath, corners, vw)),
-                    current => new PathCornerAction(path, current, corners, round),
-                    success => ShowModifiedPath(path, closeTo, vw));
+                    current => new PathCornerAction(target, current, corners, round),
+                    success => ShowModifiedPath(target.GeoObject, closeTo, vw));
             }
             int corner = parametricPath.GetClosestCorner(index, touchingPoint);
             int[] allCorners = parametricPath.GetCorners();
@@ -2337,11 +2383,8 @@ namespace ShapeIt
                 {
                     Path result = current.RemoveCurves(curves);
                     if (result == null) return false;
-                    using (frame.Project.Undo.UndoFrame)
-                    {
-                        path.CopyGeometry(result);
-                    }
-                    ShowModifiedPath(path, touchingPoint, vw);
+                    target.Apply(result, frame.Project);
+                    ShowModifiedPath(target.GeoObject, touchingPoint, vw);
                     return true;
                 });
             }
@@ -2363,7 +2406,7 @@ namespace ShapeIt
             {   // the other curve is selected in the action
                 AddEntry("MenuId.Path.DistanceTo", StringTable.GetString("MenuId.Path.DistanceTo"),
                     () => feedback.FrontFaces.AddRange(PathFeedback.Curves(parametricPath, new[] { index })),
-                    current => new PathDistanceAction(path, current, -1, index, ParametricPath.ArcDistance.Centers, ParametricPath.DistanceMode.MoveSecond, touchingPoint));
+                    current => new PathDistanceAction(target, current, -1, index, ParametricPath.ArcDistance.Centers, ParametricPath.DistanceMode.MoveSecond, touchingPoint));
             }
             return res;
         }

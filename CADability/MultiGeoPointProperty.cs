@@ -222,6 +222,10 @@ namespace CADability.UserInterface
 	                gpp.ModifyWithMouse += ModifyWithMouse;
 	                gpp.SelectionChangedEvent += OnPointSelectionChanged;
 	                gpp.FilterCommandEvent += OnFilterSinglePointCommand;
+	                gpp.PropertyEntryChangedStateEvent += (sender, args) =>
+	                {
+		                if (args.EventState == StateChangedArgs.State.EditEnded) PointEditEndedEvent?.Invoke(currentIndex);
+	                };
 	                gpp.ContextMenuId = "MenuId.IndexedPoint";
 	                gpp.PrependContextMenu = prependContextMenue; // zusätzliches Menue
 	                gpp.DisplayZComponent = displayZComponent;
@@ -288,6 +292,10 @@ namespace CADability.UserInterface
                 }
             }
         }
+        /// <summary>
+        /// Raised when the user has finished editing the coordinates of the point with the provided index
+        /// </summary>
+        public event Action<int> PointEditEndedEvent;
         /// <summary>
         /// Provide a method here if you need to be notified about when the selection
         /// of the points in the subtree changed
