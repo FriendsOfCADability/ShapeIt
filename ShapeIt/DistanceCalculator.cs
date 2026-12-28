@@ -3,6 +3,8 @@ using CADability;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MathNet.Numerics.LinearAlgebra;
+using MathNet.Numerics.LinearAlgebra.Factorization;
 
 namespace ShapeIt
 {
@@ -124,9 +126,41 @@ namespace ShapeIt
             }
             else
             {
-                res = Perpendicular(a, ka, b, kb, preferredPoint);
+                res = Perpendicular(a, ka, b, kb, preferredPoint, preferredPoint);
             }
             if (swapped) return res.Reversed();
+            return res;
+        }
+
+        /// <summary>
+        /// Calculate the perpendicular connection between two objects, which have both been touched by the user. In contrast to
+        /// <see cref="Calculate(object, object, GeoVector, GeoPoint)"/> each object has its own touching point, which selects the
+        /// side of this object, e.g. the near side of one cylinder and the far side of another cylinder.
+        /// <para>
+        /// When the objects touch each other (length 0) and one of them is a face, <see cref="DistanceResult.Direction"/> points
+        /// away from the material: moving the second object in this direction (or the first one in the opposite direction)
+        /// separates the objects.
+        /// </para>
+        /// </summary>
+        /// <param name="fromHere">The first object, <see cref="DistanceResult.StartPoint"/> lies on it.</param>
+        /// <param name="fromTouchingPoint">Where the first object was touched, may be invalid.</param>
+        /// <param name="toHere">The second object, <see cref="DistanceResult.EndPoint"/> lies on it.</param>
+        /// <param name="toTouchingPoint">Where the second object was touched, may be invalid.</param>
+        /// <returns>The connection, check <see cref="DistanceResult.IsValid"/>.</returns>
+        public static DistanceResult CalculateTouched(object fromHere, GeoPoint fromTouchingPoint, object toHere, GeoPoint toTouchingPoint)
+        {
+            object a = Normalize(fromHere, out Kind ka);
+            object b = Normalize(toHere, out Kind kb);
+            if (ka == Kind.Unknown || kb == Kind.Unknown) return DistanceResult.Invalid;
+            DistanceResult res = ka > kb ? Perpendicular(b, kb, a, ka, toTouchingPoint, fromTouchingPoint).Reversed()
+                : Perpendicular(a, ka, b, kb, fromTouchingPoint, toTouchingPoint);
+            if (res.IsValid && res.Length <= Precision.eps && res.Direction.IsValid())
+            {
+                double away = 0.0; // positive, if the direction points away from the material
+                if (a is Face fromFace) away = res.Direction * NormalAt(fromFace.Surface, res.StartPoint);
+                else if (b is Face toFace) away = -(res.Direction * NormalAt(toFace.Surface, res.EndPoint));
+                if (away < 0) res.Direction = -res.Direction;
+            }
             return res;
         }
 
@@ -219,17 +253,36 @@ namespace ShapeIt
         /// <summary>
         /// Two round objects (cylinder or sphere, radius 0 for a point on an axis) with centers <paramref name="c1"/> and <paramref name="c2"/>
         /// on a common normal <paramref name="u"/> (from c1 to c2). Returns the points on both objects: the ones closest to
-        /// <paramref name="preferredPoint"/> or, without a preferred point, the sides facing each other.
+        /// <paramref name="near1"/> resp. <paramref name="near2"/> or, without such a point, the side facing the other object.
         /// </summary>
-        private static (GeoPoint, GeoPoint) RadialPair(GeoPoint c1, double r1, GeoPoint c2, double r2, GeoVector u, GeoPoint preferredPoint)
+        private static (GeoPoint, GeoPoint) RadialPair(GeoPoint c1, double r1, GeoPoint c2, double r2, GeoVector u, GeoPoint near1, GeoPoint near2)
         {
             GeoVector n = u.Normalized;
-            if (preferredPoint.IsValid)
-            {
-                return (Closest(preferredPoint, new GeoPoint[] { c1 + r1 * n, c1 - r1 * n }),
-                    Closest(preferredPoint, new GeoPoint[] { c2 + r2 * n, c2 - r2 * n }));
-            }
-            return (c1 + r1 * n, c2 - r2 * n);
+            return (near1.IsValid ? Closest(near1, new GeoPoint[] { c1 + r1 * n, c1 - r1 * n }) : c1 + r1 * n,
+                near2.IsValid ? Closest(near2, new GeoPoint[] { c2 + r2 * n, c2 - r2 * n }) : c2 - r2 * n);
+        }
+
+        /// <summary>
+        /// The point which positions the connection where there is a freedom: in the middle of the two touching points
+        /// or the only valid one of them.
+        /// </summary>
+        private static GeoPoint Middle(GeoPoint near1, GeoPoint near2)
+        {
+            if (near1.IsValid && near2.IsValid) return new GeoPoint(near1, near2);
+            return near1.IsValid ? near1 : near2;
+        }
+
+        /// <summary>
+        /// The direction from <paramref name="center"/> to the touching point <paramref name="near"/>, perpendicular to <paramref name="axis"/>
+        /// (null vector: any direction). Used when all directions are perpendicular connections, e.g. from a point on the axis of a cylinder.
+        /// Returns the null vector, if there is no such direction.
+        /// </summary>
+        private static GeoVector RadialTo(GeoPoint near, GeoPoint center, GeoVector axis)
+        {
+            if (!near.IsValid) return GeoVector.NullVector;
+            GeoVector res = near - center;
+            if (!axis.IsNullVector()) res = res - (res * axis.Normalized) * axis.Normalized;
+            return res.Length < Precision.eps ? GeoVector.NullVector : res.Normalized;
         }
 
         #region measuring along a fixed direction
@@ -322,7 +375,7 @@ namespace ShapeIt
         #endregion
 
         #region perpendicular connection
-        private static DistanceResult Perpendicular(object a, Kind ka, object b, Kind kb, GeoPoint preferredPoint)
+        private static DistanceResult Perpendicular(object a, Kind ka, object b, Kind kb, GeoPoint near1, GeoPoint near2)
         {
             switch (ka)
             {
@@ -330,24 +383,24 @@ namespace ShapeIt
                     switch (kb)
                     {
                         case Kind.Point: return Make((GeoPoint)a, (GeoPoint)b, GeoVector.Invalid);
-                        case Kind.Curve: return PointCurve((GeoPoint)a, (ICurve)b);
-                        case Kind.Face: return PointFace((GeoPoint)a, (Face)b, preferredPoint);
+                        case Kind.Curve: return PointCurve((GeoPoint)a, (ICurve)b, near2);
+                        case Kind.Face: return PointFace((GeoPoint)a, (Face)b, near2);
                     }
                     break;
                 case Kind.Curve:
                     switch (kb)
                     {
-                        case Kind.Curve: return CurveCurve((ICurve)a, (ICurve)b, preferredPoint);
-                        case Kind.Face: return CurveFace((ICurve)a, (Face)b, preferredPoint);
+                        case Kind.Curve: return CurveCurve((ICurve)a, (ICurve)b, near1, near2);
+                        case Kind.Face: return CurveFace((ICurve)a, (Face)b, near1, near2);
                     }
                     break;
                 case Kind.Face:
-                    return FaceFace((Face)a, (Face)b, preferredPoint);
+                    return FaceFace((Face)a, (Face)b, near1, near2);
             }
             return DistanceResult.Invalid;
         }
 
-        private static DistanceResult PointCurve(GeoPoint p, ICurve curve)
+        private static DistanceResult PointCurve(GeoPoint p, ICurve curve, GeoPoint near)
         {
             if (curve is Line line)
             {
@@ -356,13 +409,22 @@ namespace ShapeIt
             if (curve is Ellipse elli && elli.IsCircle)
             {
                 GeoVector u = elli.Plane.FootPoint(p) - elli.Center;
-                if (u.Length < Precision.eps) return DistanceResult.Invalid; // on the axis: all points of the circle have the same distance
-                return Make(p, elli.Center + elli.Radius * u.Normalized, GeoVector.Invalid);
+                if (u.Length < Precision.eps) u = RadialTo(near, elli.Center, elli.Plane.Normal); // on the axis: all points of the circle have the same distance
+                if (u.IsNullVector()) return DistanceResult.Invalid;
+                u.Norm();
+                GeoPoint onCircle = elli.Center + elli.Radius * u;
+                if (near.IsValid) onCircle = Closest(near, new GeoPoint[] { onCircle, elli.Center - elli.Radius * u });
+                return Make(p, onCircle, u);
+            }
+            if (near.IsValid)
+            {
+                DistanceResult res = Numeric(new Side(p), new Side(curve), GeoPoint.Invalid, near);
+                if (res.IsValid) return res;
             }
             return Make(p, curve.PointAt(curve.PositionOf(p)), GeoVector.Invalid);
         }
 
-        private static DistanceResult PointFace(GeoPoint p, Face face, GeoPoint preferredPoint)
+        private static DistanceResult PointFace(GeoPoint p, Face face, GeoPoint near)
         {
             ISurface surface = face.Surface;
             if (surface is PlaneSurface ps)
@@ -375,14 +437,16 @@ namespace ShapeIt
                 Axis axis = cyl.Axis;
                 GeoPoint c = Geometry.DropPL(p, axis.Location, axis.Direction);
                 GeoVector u = p - c;
-                if (u.Length < Precision.eps) return DistanceResult.Invalid; // on the axis
+                if (u.Length < Precision.eps) u = RadialTo(near, c, axis.Direction); // on the axis
+                if (u.IsNullVector()) return DistanceResult.Invalid;
                 u.Norm();
                 candidates = new GeoPoint[] { c + cyl.Radius * u, c - cyl.Radius * u };
             }
             else if (surface is ISphere sphere)
             {
                 GeoVector u = p - sphere.Center;
-                if (u.Length < Precision.eps) return DistanceResult.Invalid; // in the center
+                if (u.Length < Precision.eps) u = RadialTo(near, sphere.Center, GeoVector.NullVector); // in the center
+                if (u.IsNullVector()) return DistanceResult.Invalid;
                 u.Norm();
                 candidates = new GeoPoint[] { sphere.Center + sphere.Radius * u, sphere.Center - sphere.Radius * u };
             }
@@ -390,12 +454,12 @@ namespace ShapeIt
             {
                 candidates = surface.PerpendicularFoot(p).Select(uv => surface.PointAt(uv)).ToArray();
             }
-            if (candidates.Length == 0) return DistanceResult.Invalid;
-            GeoPoint onFace = Closest(preferredPoint.IsValid ? preferredPoint : p, candidates);
+            if (candidates.Length == 0) return Numeric(new Side(p), new Side(face), GeoPoint.Invalid, near);
+            GeoPoint onFace = Closest(near.IsValid ? near : p, candidates);
             return Make(p, onFace, NormalAt(surface, onFace));
         }
 
-        private static DistanceResult CurveCurve(ICurve c1, ICurve c2, GeoPoint preferredPoint)
+        private static DistanceResult CurveCurve(ICurve c1, ICurve c2, GeoPoint near1, GeoPoint near2)
         {
             if (c1 is Line l1 && c2 is Line l2)
             {
@@ -403,7 +467,8 @@ namespace ShapeIt
                 {   // two parallel lines: the connection may slide along the lines
                     GeoVector d = Geometry.DropPL(l2.StartPoint, l1.StartPoint, l1.StartDirection) - l2.StartPoint;
                     if (d.Length < Precision.eps) return DistanceResult.Invalid; // identical lines
-                    GeoPoint m = preferredPoint.IsValid ? preferredPoint : new GeoPoint(l1.PointAt(0.5), l2.PointAt(0.5));
+                    GeoPoint m = Middle(near1, near2);
+                    if (!m.IsValid) m = new GeoPoint(l1.PointAt(0.5), l2.PointAt(0.5));
                     // both foot points of m lie in the plane through m perpendicular to the lines
                     return Make(Geometry.DropPL(m, l1.StartPoint, l1.StartDirection), Geometry.DropPL(m, l2.StartPoint, l2.StartDirection),
                         GeoVector.Invalid, DistanceFreedom.Line, l1.StartDirection);
@@ -420,73 +485,24 @@ namespace ShapeIt
                     GeoPoint onLine = circle.Plane.FootPoint(line.StartPoint); // where the line pierces the plane of the circle
                     GeoVector u = onLine - circle.Center;
                     if (u.Length < Precision.eps) return DistanceResult.Invalid; // the line is the axis of the circle
-                    GeoPoint onCircle;
-                    if (preferredPoint.IsValid) onCircle = Closest(preferredPoint, new GeoPoint[] { circle.Center + circle.Radius * u.Normalized, circle.Center - circle.Radius * u.Normalized });
+                    GeoPoint onCircle, nearCircle = c1 == line ? near2 : near1;
+                    if (nearCircle.IsValid) onCircle = Closest(nearCircle, new GeoPoint[] { circle.Center + circle.Radius * u.Normalized, circle.Center - circle.Radius * u.Normalized });
                     else onCircle = circle.Center + circle.Radius * u.Normalized;
                     if (c1 == line) return Make(onLine, onCircle, GeoVector.Invalid);
                     else return Make(onCircle, onLine, GeoVector.Invalid);
                 }
             }
-            // general case: Newton iteration starting at the preferred point
-            double t1 = preferredPoint.IsValid ? c1.PositionOf(preferredPoint) : 0.5;
-            double t2 = preferredPoint.IsValid ? c2.PositionOf(preferredPoint) : 0.5;
-            if (MinDist(c1, ref t1, c2, ref t2))
-            {
-                GeoPoint sp = c1.PointAt(t1);
-                GeoPoint ep = c2.PointAt(t2);
-                if ((sp | ep) > Precision.eps) return Make(sp, ep, GeoVector.Invalid);
-            }
-            return DistanceResult.Invalid;
+            return Numeric(new Side(c1), new Side(c2), near1, near2);
         }
 
-        /// <summary>
-        /// Newton iteration for a connection perpendicular to both curves, i.e. a critical point of the squared distance
-        /// f(t1, t2) = |c1(t1) - c2(t2)|^2 / 2. In contrast to <see cref="Curves.NewtonMinDist"/> this uses the second
-        /// derivatives (so it also converges when the tangents at the solution are parallel, e.g. coplanar circles) and
-        /// has a limited number of steps (NewtonMinDist may loop forever when it does not converge).
-        /// </summary>
-        private static bool MinDist(ICurve curve1, ref double par1, ICurve curve2, ref double par2)
-        {
-            if (!(par1 >= -0.5 && par1 <= 1.5)) par1 = 0.5;
-            if (!(par2 >= -0.5 && par2 <= 1.5)) par2 = 0.5;
-            for (int i = 0; i < 50; i++)
-            {
-                Derivatives(curve1, par1, out GeoPoint p1, out GeoVector d1, out GeoVector dd1);
-                Derivatives(curve2, par2, out GeoPoint p2, out GeoVector d2, out GeoVector dd2);
-                GeoVector d = p1 - p2;
-                // gradient and Hessian of f
-                double g1 = d * d1, g2 = -(d * d2);
-                double h11 = d1 * d1 + d * dd1, h12 = -(d1 * d2), h22 = d2 * d2 - d * dd2;
-                double det = h11 * h22 - h12 * h12;
-                if (Math.Abs(det) < 1e-14 * Math.Max(1.0, Math.Abs(h11 * h22))) return false;
-                double dp1 = -(h22 * g1 - h12 * g2) / det;
-                double dp2 = -(h11 * g2 - h12 * g1) / det;
-                par1 += dp1;
-                par2 += dp2;
-                if (curve1.IsClosed) par1 -= Math.Floor(par1);
-                if (curve2.IsClosed) par2 -= Math.Floor(par2);
-                if (par1 < -1 || par1 > 2 || par2 < -1 || par2 > 2) return false; // diverging
-                if (Math.Abs(dp1) < 1e-10 && Math.Abs(dp2) < 1e-10) return true;
-            }
-            return false;
-        }
-
-        private static void Derivatives(ICurve curve, double par, out GeoPoint point, out GeoVector deriv1, out GeoVector deriv2)
-        {
-            if (curve.TryPointDeriv2At(par, out point, out deriv1, out deriv2)) return;
-            point = curve.PointAt(par);
-            deriv1 = curve.DirectionAt(par);
-            const double h = 1e-6;
-            deriv2 = (1.0 / (2 * h)) * (curve.DirectionAt(par + h) - curve.DirectionAt(par - h));
-        }
-
-        private static DistanceResult CurveFace(ICurve curve, Face face, GeoPoint preferredPoint)
+        private static DistanceResult CurveFace(ICurve curve, Face face, GeoPoint near1, GeoPoint near2)
         {
             ISurface surface = face.Surface;
             if (curve is Line line)
             {
                 GeoVector ld = line.StartDirection;
-                GeoPoint onLine = preferredPoint.IsValid ? Geometry.DropPL(preferredPoint, line.StartPoint, ld) : line.PointAt(0.5);
+                GeoPoint m = Middle(near1, near2);
+                GeoPoint onLine = m.IsValid ? Geometry.DropPL(m, line.StartPoint, ld) : line.PointAt(0.5);
                 if (surface is PlaneSurface ps)
                 {
                     if (!Precision.IsPerpendicular(ps.Normal, ld, false)) return DistanceResult.Invalid; // the line crosses the plane
@@ -499,8 +515,9 @@ namespace ShapeIt
                     {   // line parallel to the axis of the cylinder (e.g. the axis of a hole and the cylindrical face of another hole)
                         GeoPoint c = Geometry.DropPL(onLine, axis.Location, axis.Direction);
                         GeoVector u = c - onLine;
-                        if (u.Length < Precision.eps) return DistanceResult.Invalid; // the line is the axis of the cylinder
-                        (GeoPoint _, GeoPoint onCyl) = RadialPair(onLine, 0.0, c, cyl.Radius, u, preferredPoint);
+                        if (u.Length < Precision.eps) u = RadialTo(near2, c, axis.Direction); // the line is the axis of the cylinder
+                        if (u.IsNullVector()) return DistanceResult.Invalid;
+                        (GeoPoint _, GeoPoint onCyl) = RadialPair(onLine, 0.0, c, cyl.Radius, u, near1, near2);
                         return Make(onLine, onCyl, u, DistanceFreedom.Line, ld);
                     }
                     else
@@ -511,7 +528,7 @@ namespace ShapeIt
                         GeoPoint c = axis.Location + par2 * axis.Direction;
                         GeoVector u = c - q;
                         if (u.Length < Precision.eps) return DistanceResult.Invalid; // the line crosses the axis
-                        (GeoPoint _, GeoPoint onCyl) = RadialPair(q, 0.0, c, cyl.Radius, u, preferredPoint);
+                        (GeoPoint _, GeoPoint onCyl) = RadialPair(q, 0.0, c, cyl.Radius, u, near1, near2);
                         return Make(q, onCyl, u);
                     }
                 }
@@ -520,10 +537,10 @@ namespace ShapeIt
                     GeoPoint q = Geometry.DropPL(sphere.Center, line.StartPoint, ld);
                     GeoVector u = sphere.Center - q;
                     if (u.Length < Precision.eps) return DistanceResult.Invalid; // the line passes through the center
-                    (GeoPoint _, GeoPoint onSphere) = RadialPair(q, 0.0, sphere.Center, sphere.Radius, u, preferredPoint);
+                    (GeoPoint _, GeoPoint onSphere) = RadialPair(q, 0.0, sphere.Center, sphere.Radius, u, near1, near2);
                     return Make(q, onSphere, u);
                 }
-                return DistanceResult.Invalid;
+                return Numeric(new Side(curve), new Side(face), near1, near2);
             }
             if (surface is PlaneSurface pls)
             {
@@ -531,7 +548,7 @@ namespace ShapeIt
                 GeoPoint onCurve;
                 if (curve.GetPlanarState() == PlanarState.Planar && Precision.SameDirection(curve.GetPlane().Normal, n, false))
                 {   // a planar curve parallel to the plane: all points have the same distance
-                    onCurve = preferredPoint.IsValid ? curve.PointAt(curve.PositionOf(preferredPoint)) : curve.StartPoint;
+                    onCurve = near1.IsValid ? curve.PointAt(curve.PositionOf(near1)) : curve.StartPoint;
                 }
                 else
                 {
@@ -558,12 +575,12 @@ namespace ShapeIt
                         }
                     }
                     if (candidates.Count == 0) return DistanceResult.Invalid;
-                    if (preferredPoint.IsValid) onCurve = Closest(preferredPoint, candidates);
+                    if (near1.IsValid) onCurve = Closest(near1, candidates);
                     else onCurve = candidates.OrderBy(p => Math.Abs(pls.Plane.Distance(p))).First();
                 }
                 return Make(onCurve, pls.Plane.FootPoint(onCurve), n);
             }
-            return DistanceResult.Invalid;
+            return Numeric(new Side(curve), new Side(face), near1, near2);
         }
 
         private static int SurfaceRank(ISurface surface)
@@ -574,9 +591,10 @@ namespace ShapeIt
             return 3;
         }
 
-        private static DistanceResult FaceFace(Face f1, Face f2, GeoPoint preferredPoint)
+        private static DistanceResult FaceFace(Face f1, Face f2, GeoPoint near1, GeoPoint near2)
         {
-            if (SurfaceRank(f1.Surface) > SurfaceRank(f2.Surface)) return FaceFace(f2, f1, preferredPoint).Reversed();
+            if (SurfaceRank(f1.Surface) > SurfaceRank(f2.Surface)) return FaceFace(f2, f1, near2, near1).Reversed();
+            GeoPoint middle = Middle(near1, near2);
             ISurface s1 = f1.Surface;
             ISurface s2 = f2.Surface;
             if (s1 is PlaneSurface ps1)
@@ -586,18 +604,18 @@ namespace ShapeIt
                 if (s2 is PlaneSurface ps2)
                 {
                     if (!Precision.SameDirection(n, ps2.Normal, false)) return DistanceResult.Invalid; // intersecting planes
-                    GeoPoint sp = pln.FootPoint(preferredPoint.IsValid ? preferredPoint : SomePointOnFace(f1));
+                    GeoPoint sp = pln.FootPoint(middle.IsValid ? middle : SomePointOnFace(f1));
                     return Make(sp, ps2.Plane.FootPoint(sp), n, DistanceFreedom.Plane);
                 }
                 if (s2 is ICylinder cyl)
                 {
                     Axis axis = cyl.Axis;
                     if (!Precision.IsPerpendicular(n, axis.Direction, false)) return DistanceResult.Invalid;
-                    GeoPoint c = Geometry.DropPL(preferredPoint.IsValid ? preferredPoint : SomePointOnFace(f2), axis.Location, axis.Direction);
+                    GeoPoint c = Geometry.DropPL(middle.IsValid ? middle : SomePointOnFace(f2), axis.Location, axis.Direction);
                     GeoPoint onPlane = pln.FootPoint(c);
                     GeoVector u = c - onPlane;
                     if (u.Length < Precision.eps) u = n; // the axis lies in the plane
-                    (GeoPoint _, GeoPoint onCyl) = RadialPair(onPlane, 0.0, c, cyl.Radius, u, preferredPoint);
+                    (GeoPoint _, GeoPoint onCyl) = RadialPair(onPlane, 0.0, c, cyl.Radius, u, near1, near2);
                     return Make(onPlane, onCyl, u, DistanceFreedom.Line, axis.Direction);
                 }
                 if (s2 is ISphere sphere)
@@ -605,7 +623,7 @@ namespace ShapeIt
                     GeoPoint onPlane = pln.FootPoint(sphere.Center);
                     GeoVector u = sphere.Center - onPlane;
                     if (u.Length < Precision.eps) u = n;
-                    (GeoPoint _, GeoPoint onSphere) = RadialPair(onPlane, 0.0, sphere.Center, sphere.Radius, u, preferredPoint);
+                    (GeoPoint _, GeoPoint onSphere) = RadialPair(onPlane, 0.0, sphere.Center, sphere.Radius, u, near1, near2);
                     return Make(onPlane, onSphere, u);
                 }
             }
@@ -617,20 +635,21 @@ namespace ShapeIt
                     Axis ax2 = cyl2.Axis;
                     if (Precision.SameDirection(ax1.Direction, ax2.Direction, false))
                     {
-                        GeoPoint c1 = Geometry.DropPL(preferredPoint.IsValid ? preferredPoint : SomePointOnFace(f1), ax1.Location, ax1.Direction);
+                        GeoPoint c1 = Geometry.DropPL(middle.IsValid ? middle : SomePointOnFace(f1), ax1.Location, ax1.Direction);
                         GeoPoint c2 = Geometry.DropPL(c1, ax2.Location, ax2.Direction);
                         GeoVector u = c2 - c1;
                         if (u.Length < Precision.eps)
                         {   // coaxial cylinders: the wall thickness or, for the same radius, the diameter
                             GeoVector radial = GeoVector.NullVector;
-                            if (preferredPoint.IsValid) radial = preferredPoint - c1;
-                            if (radial.Length < Precision.eps) radial = SomePerpendicular(ax1.Direction);
-                            radial.Norm();
+                            if (near1.IsValid) radial = RadialTo(near1, c1, ax1.Direction);
+                            if (radial.IsNullVector()) radial = RadialTo(near2, c1, ax1.Direction);
+                            if (radial.IsNullVector()) radial = SomePerpendicular(ax1.Direction);
                             if (Math.Abs(cyl1.Radius - cyl2.Radius) < Precision.eps)
                                 return Make(c1 - cyl1.Radius * radial, c1 + cyl1.Radius * radial, radial);
-                            return Make(c1 + cyl1.Radius * radial, c1 + cyl2.Radius * radial, radial);
+                            double side = near2.IsValid && (near2 - c1) * radial < 0 ? -1.0 : 1.0; // the opposite side was touched
+                            return Make(c1 + cyl1.Radius * radial, c1 + side * cyl2.Radius * radial, radial);
                         }
-                        (GeoPoint sp, GeoPoint ep) = RadialPair(c1, cyl1.Radius, c2, cyl2.Radius, u, preferredPoint);
+                        (GeoPoint sp, GeoPoint ep) = RadialPair(c1, cyl1.Radius, c2, cyl2.Radius, u, near1, near2);
                         return Make(sp, ep, u, DistanceFreedom.Line, ax1.Direction);
                     }
                     else
@@ -641,7 +660,7 @@ namespace ShapeIt
                         GeoPoint c2 = ax2.Location + par2 * ax2.Direction;
                         GeoVector u = c2 - c1;
                         if (u.Length < Precision.eps) return DistanceResult.Invalid; // intersecting axes
-                        (GeoPoint sp, GeoPoint ep) = RadialPair(c1, cyl1.Radius, c2, cyl2.Radius, u, preferredPoint);
+                        (GeoPoint sp, GeoPoint ep) = RadialPair(c1, cyl1.Radius, c2, cyl2.Radius, u, near1, near2);
                         return Make(sp, ep, u);
                     }
                 }
@@ -650,7 +669,7 @@ namespace ShapeIt
                     GeoPoint c1 = Geometry.DropPL(sphere.Center, ax1.Location, ax1.Direction);
                     GeoVector u = sphere.Center - c1;
                     if (u.Length < Precision.eps) return DistanceResult.Invalid; // center on the axis
-                    (GeoPoint sp, GeoPoint ep) = RadialPair(c1, cyl1.Radius, sphere.Center, sphere.Radius, u, preferredPoint);
+                    (GeoPoint sp, GeoPoint ep) = RadialPair(c1, cyl1.Radius, sphere.Center, sphere.Radius, u, near1, near2);
                     return Make(sp, ep, u);
                 }
             }
@@ -659,17 +678,20 @@ namespace ShapeIt
                 GeoVector u = sph2.Center - sph1.Center;
                 if (u.Length < Precision.eps)
                 {   // concentric spheres
-                    GeoVector radial = preferredPoint.IsValid ? preferredPoint - sph1.Center : GeoVector.XAxis;
-                    if (radial.Length < Precision.eps) radial = GeoVector.XAxis;
-                    radial.Norm();
-                    return Make(sph1.Center + sph1.Radius * radial, sph1.Center + sph2.Radius * radial, radial);
+                    GeoVector radial = RadialTo(near1, sph1.Center, GeoVector.NullVector);
+                    if (radial.IsNullVector()) radial = RadialTo(near2, sph1.Center, GeoVector.NullVector);
+                    if (radial.IsNullVector()) radial = GeoVector.XAxis;
+                    double side = near2.IsValid && (near2 - sph1.Center) * radial < 0 ? -1.0 : 1.0; // the opposite side was touched
+                    return Make(sph1.Center + sph1.Radius * radial, sph1.Center + side * sph2.Radius * radial, radial);
                 }
-                (GeoPoint sp, GeoPoint ep) = RadialPair(sph1.Center, sph1.Radius, sph2.Center, sph2.Radius, u, preferredPoint);
+                (GeoPoint sp, GeoPoint ep) = RadialPair(sph1.Center, sph1.Radius, sph2.Center, sph2.Radius, u, near1, near2);
                 return Make(sp, ep, u);
             }
-            // general surfaces: numerical search within the domains of the faces
-            GeoPoint2D uv1 = preferredPoint.IsValid ? s1.PositionOf(preferredPoint) : f1.Domain.GetCenter();
-            GeoPoint2D uv2 = preferredPoint.IsValid ? s2.PositionOf(preferredPoint) : f2.Domain.GetCenter();
+            // general surfaces: first close to the touching points, then a numerical search within the domains of the faces
+            DistanceResult numeric = Numeric(new Side(f1), new Side(f2), near1, near2);
+            if (numeric.IsValid) return numeric;
+            GeoPoint2D uv1 = near1.IsValid ? s1.PositionOf(near1) : f1.Domain.GetCenter();
+            GeoPoint2D uv2 = near2.IsValid ? s2.PositionOf(near2) : f2.Domain.GetCenter();
             if (!f1.Domain.ContainsEps(uv1, Precision.eps)) uv1 = f1.Domain.GetCenter();
             if (!f2.Domain.ContainsEps(uv2, Precision.eps)) uv2 = f2.Domain.GetCenter();
             try
@@ -681,6 +703,220 @@ namespace ShapeIt
                 }
             }
             catch (NotImplementedException) { } // e.g. surfaces without second derivatives
+            return DistanceResult.Invalid;
+        }
+        #endregion
+
+        #region numerical solution
+        /// <summary>
+        /// One of the two objects for <see cref="Numeric"/>: a point (no parameter), a curve (one parameter) or a surface (two parameters).
+        /// </summary>
+        private class Side
+        {
+            private readonly GeoPoint point;
+            private readonly ICurve curve;
+            private readonly Face face;
+            private readonly double[] maxStep; // limits the step of the iteration, so that it doesn't jump to the opposite side
+            private readonly double[] min, max; // the valid range of the parameters
+            private readonly double[] period; // 0.0: not periodic
+
+            public Side(GeoPoint point)
+            {
+                this.point = point;
+                maxStep = min = max = period = new double[0];
+            }
+
+            public Side(ICurve curve)
+            {
+                this.curve = curve;
+                bool unbounded = curve is Line || curve is Ellipse; // arcs are treated as full circles
+                period = new double[] { curve.IsClosed ? 1.0 : 0.0 };
+                min = new double[] { unbounded || curve.IsClosed ? double.MinValue : 0.0 };
+                max = new double[] { unbounded || curve.IsClosed ? double.MaxValue : 1.0 };
+                maxStep = new double[] { curve is Line ? double.MaxValue : curve is Ellipse e ? 0.2 * Math.PI / Math.Abs(e.SweepParameter) : 0.1 };
+            }
+
+            public Side(Face face)
+            {
+                this.face = face;
+                ISurface surface = face.Surface;
+                BoundingRect domain = face.Domain;
+                // surfaces which are defined beyond the bounds of the face
+                bool unbounded = surface is PlaneSurface || surface is ICylinder || surface is ISphere || surface is ConicalSurface || surface is ToroidalSurface;
+                period = new double[] { surface.IsUPeriodic ? surface.UPeriod : 0.0, surface.IsVPeriodic ? surface.VPeriod : 0.0 };
+                double[] low = { domain.Left, domain.Bottom }, high = { domain.Right, domain.Top };
+                min = new double[2];
+                max = new double[2];
+                maxStep = new double[2];
+                for (int i = 0; i < 2; i++)
+                {
+                    bool free = unbounded || period[i] > 0;
+                    min[i] = free ? double.MinValue : low[i];
+                    max[i] = free ? double.MaxValue : high[i];
+                    maxStep[i] = surface is PlaneSurface ? double.MaxValue : period[i] > 0 ? 0.1 * period[i] : 0.25 * (high[i] - low[i]);
+                }
+            }
+
+            public int Count => period.Length;
+
+            /// <summary>The parameters of the point on this object close to <paramref name="p"/>, or somewhere in the middle if invalid.</summary>
+            public double[] Start(GeoPoint p)
+            {
+                double[] res;
+                if (curve != null)
+                {
+                    res = new double[] { p.IsValid ? curve.PositionOf(p) : 0.5 };
+                }
+                else if (face != null)
+                {
+                    GeoPoint2D uv = p.IsValid ? face.Surface.PositionOf(p) : face.Domain.GetCenter();
+                    res = new double[] { uv.x, uv.y };
+                }
+                else return new double[0];
+                for (int i = 0; i < res.Length; i++)
+                {
+                    if (double.IsNaN(res[i]) || double.IsInfinity(res[i])) return Start(GeoPoint.Invalid);
+                    res[i] = Math.Max(min[i], Math.Min(max[i], res[i]));
+                }
+                return res;
+            }
+
+            /// <summary>The factor for the step, which is necessary to respect the maximum step.</summary>
+            public double StepFactor(double[] step)
+            {
+                double res = 1.0;
+                for (int i = 0; i < Count; i++)
+                {
+                    if (Math.Abs(step[i]) * res > maxStep[i]) res = maxStep[i] / Math.Abs(step[i]);
+                }
+                return res;
+            }
+
+            public void Move(double[] parameters, double[] step, double factor)
+            {
+                for (int i = 0; i < Count; i++)
+                {
+                    parameters[i] = Math.Max(min[i], Math.Min(max[i], parameters[i] + factor * step[i]));
+                    // a closed curve is only defined between 0 and 1
+                    if (curve != null && period[i] > 0) parameters[i] -= Math.Floor(parameters[i]);
+                }
+            }
+
+            /// <summary>The point and its first and second derivatives.</summary>
+            public GeoPoint Evaluate(double[] parameters, out GeoVector[] deriv, out GeoVector[,] deriv2)
+            {
+                deriv = new GeoVector[Count];
+                deriv2 = new GeoVector[Count, Count];
+                if (curve != null)
+                {
+                    if (curve.TryPointDeriv2At(parameters[0], out GeoPoint location, out GeoVector d1, out GeoVector d2))
+                    {
+                        deriv[0] = d1;
+                        deriv2[0, 0] = d2;
+                        return location;
+                    }
+                    const double h = 1e-6;
+                    deriv[0] = curve.DirectionAt(parameters[0]);
+                    deriv2[0, 0] = (1.0 / (2 * h)) * (curve.DirectionAt(parameters[0] + h) - curve.DirectionAt(parameters[0] - h));
+                    return curve.PointAt(parameters[0]);
+                }
+                if (face != null)
+                {
+                    face.Surface.Derivative2At(new GeoPoint2D(parameters[0], parameters[1]), out GeoPoint location, out GeoVector du, out GeoVector dv,
+                        out GeoVector duu, out GeoVector dvv, out GeoVector duv);
+                    deriv[0] = du;
+                    deriv[1] = dv;
+                    deriv2[0, 0] = duu;
+                    deriv2[1, 1] = dvv;
+                    deriv2[0, 1] = deriv2[1, 0] = duv;
+                    return location;
+                }
+                return point;
+            }
+        }
+
+        /// <summary>
+        /// Numerical search for the connection which is perpendicular to both objects, starting at the touching points.
+        /// </summary>
+        private static DistanceResult Numeric(Side side1, Side side2, GeoPoint near1, GeoPoint near2)
+        {
+            try
+            {
+                double[] start1 = side1.Start(near1), start2 = side2.Start(near2);
+                DistanceResult res = Newton(side1, side2, (double[])start1.Clone(), (double[])start2.Clone());
+                if (res.IsValid) return res;
+                // start at the touching point of one object and the closest point on the other object
+                res = Newton(side1, side2, (double[])start1.Clone(), side2.Start(side1.Evaluate(start1, out _, out _)));
+                if (res.IsValid) return res;
+                return Newton(side1, side2, side1.Start(side2.Evaluate(start2, out _, out _)), (double[])start2.Clone());
+            }
+            catch (NotImplementedException) // e.g. surfaces without second derivatives
+            {
+                return DistanceResult.Invalid;
+            }
+        }
+
+        /// <summary>
+        /// Newton iteration for a critical point of the squared distance f = |p1 - p2|^2 / 2 of the two objects. The step is limited,
+        /// because the critical point close to the start position is wanted, not just any of them. The system may be singular, e.g. for
+        /// concentric circles, where there are infinitely many solutions. Then the smallest possible step is used.
+        /// </summary>
+        private static DistanceResult Newton(Side side1, Side side2, double[] par1, double[] par2)
+        {
+            int n1 = side1.Count, n = n1 + side2.Count;
+            for (int iteration = 0; iteration < 200; iteration++)
+            {
+                GeoPoint p1 = side1.Evaluate(par1, out GeoVector[] d1, out GeoVector[,] dd1);
+                GeoPoint p2 = side2.Evaluate(par2, out GeoVector[] d2, out GeoVector[,] dd2);
+                GeoVector d = p1 - p2;
+                double[] scale = new double[n]; // the step is calculated in units of length
+                GeoVector[] tangent = new GeoVector[n]; // the normalized derivatives of d
+                for (int i = 0; i < n; i++)
+                {
+                    GeoVector v = i < n1 ? d1[i] : -d2[i - n1];
+                    if (v.Length < 1e-10) return DistanceResult.Invalid; // a pole or the apex of a cone
+                    scale[i] = 1.0 / v.Length;
+                    tangent[i] = scale[i] * v;
+                }
+                Vector<double> gradient = Vector<double>.Build.Dense(n, i => d * tangent[i]);
+                Matrix<double> hessian = Matrix<double>.Build.Dense(n, n, (i, j) =>
+                {
+                    double h = tangent[i] * tangent[j];
+                    if (i < n1 && j < n1) h += scale[i] * scale[j] * (d * dd1[i, j]);
+                    else if (i >= n1 && j >= n1) h -= scale[i] * scale[j] * (d * dd2[i - n1, j - n1]);
+                    return h;
+                });
+                if (hessian.Enumerate().Any(h => double.IsNaN(h) || double.IsInfinity(h))) return DistanceResult.Invalid;
+                Evd<double> evd = hessian.Evd(Symmetricity.Symmetric);
+                double maxEigenvalue = evd.D.Diagonal().AbsoluteMaximum();
+                Vector<double> step = Vector<double>.Build.Dense(n);
+                for (int i = 0; i < n; i++)
+                {
+                    double eigenvalue = evd.D[i, i];
+                    if (Math.Abs(eigenvalue) < 1e-8 * maxEigenvalue) continue;
+                    Vector<double> eigenvector = evd.EigenVectors.Column(i);
+                    step -= (eigenvector * gradient / eigenvalue) * eigenvector;
+                }
+                double length = d.Length;
+                if (step.L2Norm() < 1e-3 * Precision.eps && gradient.L2Norm() <= Math.Max(1e-6 * length, 1e-3 * Precision.eps))
+                {
+                    if (length > Precision.eps) return Make(p1, p2, GeoVector.Invalid);
+                    // The objects have a common point. This is only a valid connection, when a face is touched tangentially.
+                    if (side2.Count != 2) return DistanceResult.Invalid;
+                    GeoVector normal = (tangent[n - 2] ^ tangent[n - 1]).Normalized;
+                    for (int i = 0; i < n1; i++) if (Math.Abs(normal * tangent[i]) > 1e-6) return DistanceResult.Invalid;
+                    return Make(p1, p2, normal);
+                }
+                double[] step1 = new double[n1], step2 = new double[n - n1];
+                for (int i = 0; i < n; i++)
+                {
+                    if (i < n1) step1[i] = scale[i] * step[i];
+                    else step2[i - n1] = scale[i] * step[i];
+                }
+                double factor = Math.Min(side1.StepFactor(step1), side2.StepFactor(step2));
+                side1.Move(par1, step1, factor);
+                side2.Move(par2, step2, factor);
+            }
             return DistanceResult.Invalid;
         }
         #endregion

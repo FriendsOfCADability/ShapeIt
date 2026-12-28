@@ -4445,6 +4445,10 @@ namespace ShapeIt
                         Clear();
                     }
                     return true;
+                case "MenuId.Object.Distance": // the objects are selected in the action
+                    Clear();
+                    Frame.SetAction(new ObjectDistanceAction());
+                    return true;
                 case "MenuId.Object.Rotate":
                     {
                         if (!TryGetModifiableSelection(out GeoObjectList targets)) return true; // never modify edges, faces of shells etc.
@@ -4823,6 +4827,7 @@ namespace ShapeIt
                 case "MenuId.Edit.Cut":
                     CommandState.Enabled = modelligIsActive && ResolveTargets().Modify.Count > 0;
                     return true;
+                case "MenuId.Object.Distance":
                 case "MenuId.Edit.SelectAll":
                     CommandState.Enabled = modelligIsActive;
                     return true;

@@ -5294,6 +5294,11 @@ namespace CADability.Actions
                 set { failCursor = value; }
             }
             public bool MultipleInput;
+            /// <summary>
+            /// true: curves and points, which don't belong to a face, are also passed to <see cref="MouseOverBRepObjectsEvent"/>,
+            /// curves as <see cref="ICurve"/> and points as <see cref="GeoObject.Point"/>. The default is false: only faces, edges, vertices and axes
+            /// </summary>
+            public bool FreeObjects;
             public Point currentMousePoint;
             private object[] bRepObjects;
             private object selectedBRepObject;
@@ -5310,6 +5315,7 @@ namespace CADability.Actions
                 {
                     if (line.UserData.ContainsData("CADability.AxisOf")) return line; // axis are also allowed a brep objects
                 }
+                if (FreeObjects) return brep as IGeoObject;
                 return null;
             }
             /// <summary>
@@ -5451,6 +5457,10 @@ namespace CADability.Actions
                         {
                             if (line.UserData.ContainsData("CADability.AxisOf")) bRepObjectsUnderCursor.Add(line); // axis are also allowed a brep objects
                         }
+                    }
+                    if (FreeObjects && !(l[i].Owner is Edge) && !bRepObjectsUnderCursor.Contains(l[i]))
+                    {
+                        if (l[i] is ICurve || l[i] is GeoObject.Point) bRepObjectsUnderCursor.Add(l[i]);
                     }
                 }
                 if (MouseOverBRepObjectsEvent != null)

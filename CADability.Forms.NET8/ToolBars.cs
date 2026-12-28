@@ -172,6 +172,7 @@ namespace CADability.Forms.NET8
                         "MenuId.Object.Rotate",
                         "MenuId.Object.Scale",
                         "MenuId.Object.Reflect",
+                        "MenuId.Object.Distance",
                         "MenuId.Object.Snap"}, name, commandHandler);
             }
             return null;

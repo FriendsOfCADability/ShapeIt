@@ -149,6 +149,7 @@
     <None Remove="Icons\MenuId.File.Save.svg" />
     <None Remove="Icons\MenuId.Fillet.svg" />
     <None Remove="Icons\MenuId.Object.Delete.svg" />
+    <None Remove="Icons\MenuId.Object.Distance.svg" />
     <None Remove="Icons\MenuId.Object.Move.svg" />
     <None Remove="Icons\MenuId.Object.Reflect.svg" />
     <None Remove="Icons\MenuId.Object.Rotate.svg" />
@@ -311,6 +312,7 @@
     <EmbeddedResource Include="Icons\MenuId.File.Save.svg" />
     <EmbeddedResource Include="Icons\MenuId.Fillet.svg" />
     <EmbeddedResource Include="Icons\MenuId.Object.Delete.svg" />
+    <EmbeddedResource Include="Icons\MenuId.Object.Distance.svg" />
     <EmbeddedResource Include="Icons\MenuId.Object.Move.svg" />
     <EmbeddedResource Include="Icons\MenuId.Object.Reflect.svg" />
     <EmbeddedResource Include="Icons\MenuId.Object.Rotate.svg" />

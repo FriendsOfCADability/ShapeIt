@@ -787,4 +787,27 @@
 		<label>Angle</label>
 		<info>Angle between the two lines</info>
 	</data>
+	<data name="Constr.ObjectDistance">
+		<label>Distance</label>
+		<info>Change the distance between two objects</info>
+	</data>
+	<data name="ObjectDistance.First">
+		<label>First object</label>
+		<info>Click a point, curve, edge, axis or face of the first object. The clicked position determines e.g. the side of a cylinder</info>
+	</data>
+	<data name="ObjectDistance.Second">
+		<label>Second object</label>
+		<info>Click a point, curve, edge, axis or face of another object. The clicked position determines e.g. the side of a cylinder</info>
+	</data>
+	<data name="ObjectDistance.Distance">
+		<label>Distance</label>
+		<info>New distance between the two clicked features</info>
+	</data>
+	<data name="ObjectDistance.Mode">
+		<label>Direction</label>
+		<info>Forward: the second object is moved, backward: the first object is moved, symmetric: both objects are moved by half of the change</info>
+	</data>
+	<data name="ObjectDistance.Mode.Values">
+		<label>|forward|symmetric|backward</label>
+	</data>
 </root>

@@ -200,6 +200,10 @@
 		<label>Spiegeln</label>
 		<info>Markierte Objekte können gespiegelt werden</info>
 	</data>
+	<data name="MenuId.Object.Distance">
+		<label>Abstand</label>
+		<info>Den Abstand zwischen zwei Objekten ändern</info>
+	</data>
 	<data name="MenuId.Object.Snap">
 		<label>Einpassen</label>
 		<info>Markierte Objekte werden eingepasst durch Angabe von bis zu 3 Punktepaaren</info>

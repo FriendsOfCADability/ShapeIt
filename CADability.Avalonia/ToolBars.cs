@@ -467,7 +467,7 @@ namespace CADability.Avalonia
             "Object" => new[]
             {
                 "MenuId.Object.Move", "MenuId.Object.Rotate", "MenuId.Object.Scale",
-                "MenuId.Object.Reflect", "MenuId.Object.Snap"
+                "MenuId.Object.Reflect", "MenuId.Object.Distance", "MenuId.Object.Snap"
             },
             _ => Array.Empty<string>()
         };

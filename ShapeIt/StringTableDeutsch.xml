@@ -887,4 +887,27 @@
 		<label>Winkel</label>
 		<info>Winkel zwischen den beiden Linien</info>
 	</data>
+	<data name="Constr.ObjectDistance">
+		<label>Abstand</label>
+		<info>Den Abstand zwischen zwei Objekten ändern</info>
+	</data>
+	<data name="ObjectDistance.First">
+		<label>Erstes Objekt</label>
+		<info>Punkt, Kurve, Kante, Achse oder Fläche des ersten Objekts anklicken. Die angeklickte Stelle bestimmt z.B. die Seite eines Zylinders</info>
+	</data>
+	<data name="ObjectDistance.Second">
+		<label>Zweites Objekt</label>
+		<info>Punkt, Kurve, Kante, Achse oder Fläche eines anderen Objekts anklicken. Die angeklickte Stelle bestimmt z.B. die Seite eines Zylinders</info>
+	</data>
+	<data name="ObjectDistance.Distance">
+		<label>Abstand</label>
+		<info>Neuer Abstand zwischen den beiden angeklickten Stellen</info>
+	</data>
+	<data name="ObjectDistance.Mode">
+		<label>Richtung</label>
+		<info>Vorwärts: das zweite Objekt wird verschoben, rückwärts: das erste Objekt wird verschoben, symmetrisch: beide Objekte werden je zur Hälfte verschoben</info>
+	</data>
+	<data name="ObjectDistance.Mode.Values">
+		<label>|vorwärts|symmetrisch|rückwärts</label>
+	</data>
 </root>

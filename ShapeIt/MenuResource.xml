@@ -33,6 +33,7 @@
 				<MenuItem MenuId="MenuId.Object.Rotate" IconNr="86" />
 				<MenuItem MenuId="MenuId.Object.Scale" IconNr="87" />
 				<MenuItem MenuId="MenuId.Object.Reflect" IconNr="88" />
+				<MenuItem MenuId="MenuId.Object.Distance" />
 			</Popup>
 			<Popup MenuId="MenuId.Object.Arrange" IconNr="106" >
 				<MenuItem MenuId="MenuId.Copy.Matrix" IconNr="106" />
@@ -822,6 +823,7 @@
 			<MenuItem MenuId="MenuId.Object.Rotate"/>
 			<MenuItem MenuId="MenuId.Object.Scale"/>
 			<MenuItem MenuId="MenuId.Object.Reflect"/>
+			<MenuItem MenuId="MenuId.Object.Distance"/>
 		</Popup>
 		<Popup MenuId= "Snap">
 			<MenuItem MenuId="MenuId.Activate.Grid"/>

@@ -106,6 +106,7 @@ namespace CADability.UserInterface
                         if (brepObjects[i] is Vertex) name = StringTable.GetString("Vertex.Displayname", StringTable.Category.label);
                         else if (brepObjects[i] is Edge) name = StringTable.GetString("Edge.Displayname", StringTable.Category.label);
                         else if (brepObjects[i] is Face) name = StringTable.GetString("Face.Displayname", StringTable.Category.label);
+                        else if (brepObjects[i] is IGeoObject geoObject) name = geoObject.Description; // e.g. an axis or a curve
                         SimpleNameProperty cp = new SimpleNameProperty(name, brepObjects[i], "GeoObject.Object");
                         cp.SelectionChangedEvent += new CADability.UserInterface.SimpleNameProperty.SelectionChangedDelegate(OnBrepObjectSelectionChanged);
                         subEntries[i] = cp;

@@ -197,6 +197,10 @@
 		<label>Reflect</label>
 		<info>Reflect the selected objects at a given axis or plane</info>
 	</data>
+	<data name="MenuId.Object.Distance">
+		<label>Distance</label>
+		<info>Change the distance between two objects</info>
+	</data>
 	<data name="MenuId.Object.Snap">
 		<label>Snap</label>
 		<info>Snap the selected objects by up to 3 pairs of points</info>
