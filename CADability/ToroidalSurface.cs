@@ -435,6 +435,9 @@ namespace CADability.GeoObject
             GeoPoint2D closest2D = PositionOfInUnit(closest);
             GeoPoint punit = GeoPoint.Origin + (1 + minorRadius * Math.Cos(closest2D.y)) * (Math.Cos(closest2D.x) * GeoVector.XAxis + Math.Sin(closest2D.x) * GeoVector.YAxis) + minorRadius * Math.Sin(closest2D.y) * GeoVector.ZAxis;
             if ((punit | closest) < 1e-6) sol.Add(punit); // in the unit system!
+            // Set up the polynomial at the point closest to the center. The start point may be far away compared to the major radius
+            // (e.g. the beam under the mouse cursor), and with the 4th power of this distance the roots would be lost in rounding errors.
+            sp = closest;
             double a, b, c, d, e;
             double x1, x2, x3;
             x1 = dirline.x * dirline.x + dirline.y * dirline.y + dirline.z * dirline.z;
@@ -457,6 +460,20 @@ namespace CADability.GeoObject
 #endif
                 for (int i = 0; i < s.Count; i++)
                 {
+                    // The roots are not precise enough, when they are close together. Refine them with a few Newton steps,
+                    // but only as long as this improves the result (the derivative vanishes at a double root).
+                    double Polynomial(double x) => (((a * x + b) * x + c) * x + d) * x + e;
+                    double residual = Math.Abs(Polynomial(s[i]));
+                    for (int k = 0; k < 3 && residual > 0.0; k++)
+                    {
+                        double derivative = ((4 * a * s[i] + 3 * b) * s[i] + 2 * c) * s[i] + d;
+                        if (derivative == 0.0) break;
+                        double refined = s[i] - Polynomial(s[i]) / derivative;
+                        double refinedResidual = Math.Abs(Polynomial(refined));
+                        if (!(refinedResidual < residual)) break; // also for NaN
+                        s[i] = refined;
+                        residual = refinedResidual;
+                    }
                     double test1 = s[i];
                     double test2 = test1 * test1;
                     double test3 = test1 * test2;
