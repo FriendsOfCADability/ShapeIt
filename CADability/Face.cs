@@ -7768,7 +7768,35 @@ namespace CADability.GeoObject
             // not sure, why we need this here, but in some cases domain is undefined
             if (!Surface.HasDomain) (Surface as ISurfaceImpl).Domain = Domain;
             GeoPoint2D uv;
-            return (Surface.HitTest(bc, out uv) && Contains(ref uv, true));
+            if (!Surface.HitTest(bc, out uv)) return false;
+            if (Contains(ref uv, true)) return true;
+            // The surface may pass through the cube in several separate parts (e.g. both sides of a cylinder), and uv is only on
+            // one of them.
+            return HitCubeEdges(bc);
+        }
+        /// <summary>
+        /// Tests whether an edge of the cube <paramref name="bc"/> intersects this face. This finds the parts of a surface inside
+        /// the cube, which <see cref="ISurface.HitTest(BoundingBox, out GeoPoint2D)"/> doesn't return, because it only returns a
+        /// single point. Only for the surfaces which may have several parts in a cube and a fast, exact line intersection.
+        /// </summary>
+        private bool HitCubeEdges(BoundingBox bc)
+        {
+            if (!(surface is CylindricalSurface || surface is ConicalSurface || surface is SphericalSurface || surface is ToroidalSurface)) return false;
+            BoundingBox enlarged = bc; // the intersection points are on the edges of the cube, don't lose them by rounding errors
+            enlarged.Expand(Precision.eps);
+            GeoPoint[] corners = bc.Points;
+            int[,] lines = bc.LineNumbers;
+            for (int i = 0; i < 12; ++i)
+            {
+                GeoPoint startPoint = corners[lines[i, 0]];
+                GeoPoint2D[] ips = surface.GetLineIntersection(startPoint, corners[lines[i, 1]] - startPoint);
+                for (int j = 0; j < ips.Length; ++j)
+                {
+                    // the line is not limited to the edge of the cube
+                    if (enlarged.Contains(surface.PointAt(ips[j])) && Contains(ref ips[j], true)) return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>

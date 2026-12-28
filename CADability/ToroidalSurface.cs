@@ -2414,26 +2414,38 @@ namespace CADability.GeoObject
         /// a face of the box, like a slab through the tube or across the hole, which the former implementation missed. Such a box is
         /// divided (twice at most): the new edges cross the faces and find it.
         /// </para>
+        /// <para>
+        /// A spindle torus (minorRadius > 1) intersects itself in two poles on the axis and consists of two sheets: the outer one
+        /// ("apple") and the inner one ("lemon"). They may be close together, so a box often contains points of both, but a face
+        /// is only on one of them. The sheet of the domain is tested first: Face.HitBoundingCube needs a point on this sheet.
+        /// </para>
         /// </summary>
         public override bool HitTest(BoundingBox bc, out GeoPoint2D uv)
         {
-            return HitTest(bc, 2, out uv);
+            if (minorRadius <= 1.0) return HitTest(bc, false, 2, out uv);
+            // the lemon is where 1 + minorRadius * cos(v) < 0
+            bool lemonFirst = HasDomain && 1.0 + minorRadius * Math.Cos(domain.GetCenter().y) < 0.0;
+            return HitTest(bc, lemonFirst, 2, out uv) || HitTest(bc, !lemonFirst, 2, out uv);
         }
-        private bool HitTest(BoundingBox bc, int divisions, out GeoPoint2D uv)
+        /// <summary>
+        /// The hit test for one sheet of the torus: the inner sheet of a spindle torus, when <paramref name="lemon"/> is true,
+        /// otherwise the outer sheet, which is the whole torus when it doesn't intersect itself.
+        /// </summary>
+        private bool HitTest(BoundingBox bc, bool lemon, int divisions, out GeoPoint2D uv)
         {
             uv = GeoPoint2D.Origin;
             UnitBox box = new UnitBox(toUnit, bc);
             double tol = box.Tolerance;
             // 0. a sphere around the box which doesn't reach the surface
-            if (Math.Abs(SignedDistanceInUnit(box.Center)) > box.Radius + tol) return false;
+            if (Math.Abs(SignedDistanceInUnit(box.Center, lemon)) > box.Radius + tol) return false;
             // 1. corners on both sides: there is an edge from one side to the other, find the crossing by bisection
             int inside = -1, outside = -1;
             for (int i = 0; i < 8; ++i)
             {
-                double sd = SignedDistanceInUnit(box.Corner(i));
+                double sd = SignedDistanceInUnit(box.Corner(i), lemon);
                 if (Math.Abs(sd) <= tol)
                 {
-                    uv = PositionOfInUnit(box.Corner(i));
+                    uv = PositionOnSheet(box.Corner(i), lemon);
                     return true;
                 }
                 if (sd < 0.0) inside = i;
@@ -2447,16 +2459,16 @@ namespace CADability.GeoObject
                     {
                         if ((i & bit) != 0) continue;
                         GeoPoint p0 = box.Corner(i), p1 = box.Corner(i | bit);
-                        double s0 = SignedDistanceInUnit(p0), s1 = SignedDistanceInUnit(p1);
+                        double s0 = SignedDistanceInUnit(p0, lemon), s1 = SignedDistanceInUnit(p1, lemon);
                         if ((s0 < 0.0) == (s1 < 0.0)) continue;
                         double t0 = 0.0, t1 = 1.0; // s(t0) and s(t1) have different signs
                         for (int k = 0; k < 60 && (t1 - t0) > 1e-15; ++k)
                         {
                             double tm = (t0 + t1) / 2.0;
-                            if ((SignedDistanceInUnit(p0 + tm * (p1 - p0)) < 0.0) == (s0 < 0.0)) t0 = tm;
+                            if ((SignedDistanceInUnit(p0 + tm * (p1 - p0), lemon) < 0.0) == (s0 < 0.0)) t0 = tm;
                             else t1 = tm;
                         }
-                        uv = PositionOfInUnit(p0 + ((t0 + t1) / 2.0) * (p1 - p0));
+                        uv = PositionOnSheet(p0 + ((t0 + t1) / 2.0) * (p1 - p0), lemon);
                         return true;
                     }
                 }
@@ -2478,16 +2490,18 @@ namespace CADability.GeoObject
                     double t = ((ips[m] - us) * ud) / len2;
                     if (t >= -1e-9 && t <= 1.0 + 1e-9)
                     {
-                        uv = PositionOfInUnit(ips[m]);
+                        // a line may intersect both sheets of a spindle torus, only the points on this sheet count
+                        if (minorRadius > 1.0 && Math.Abs(SignedDistanceInUnit(ips[m], lemon)) > Math.Abs(SignedDistanceInUnit(ips[m], !lemon))) continue;
+                        uv = PositionOnSheet(ips[m], lemon);
                         return true;
                     }
                 }
             }
             // 3. a torus which is completely inside the box
-            GeoPoint onTorus = new GeoPoint(1.0 + minorRadius, 0.0, 0.0);
+            GeoPoint onTorus = new GeoPoint(lemon ? minorRadius - 1.0 : minorRadius + 1.0, 0.0, 0.0);
             if (bc.Contains(toTorus * onTorus))
             {
-                uv = PositionOfInUnit(onTorus);
+                uv = PositionOnSheet(onTorus, lemon);
                 return true;
             }
             // 4. a part of the torus only inside the faces: divide the box, the new edges cross the faces of the box
@@ -2497,16 +2511,37 @@ namespace CADability.GeoObject
             {
                 BoundingBox part = new BoundingBox((i & 1) == 0 ? bc.Xmin : xm, (i & 1) == 0 ? xm : bc.Xmax,
                     (i & 2) == 0 ? bc.Ymin : ym, (i & 2) == 0 ? ym : bc.Ymax, (i & 4) == 0 ? bc.Zmin : zm, (i & 4) == 0 ? zm : bc.Zmax);
-                if (HitTest(part, divisions - 1, out uv)) return true;
+                if (HitTest(part, lemon, divisions - 1, out uv)) return true;
             }
             uv = GeoPoint2D.Origin;
             return false;
         }
-        /// <summary>The signed distance of <paramref name="p"/> (in the unit system) from the torus, negative inside the tube.</summary>
-        private double SignedDistanceInUnit(GeoPoint p)
+        /// <summary>
+        /// The signed distance of <paramref name="p"/> (in the unit system) from the torus, negative inside the tube. In the half
+        /// plane through the axis and p the outer sheet belongs to the circle around the core point on the same side of the axis, the
+        /// inner sheet of a spindle torus (<paramref name="lemon"/>) to the circle around the core point on the opposite side.
+        /// </summary>
+        private double SignedDistanceInUnit(GeoPoint p, bool lemon)
         {
-            double rho = Math.Sqrt(p.x * p.x + p.y * p.y) - 1.0;
+            double r = Math.Sqrt(p.x * p.x + p.y * p.y);
+            double rho = lemon ? r + 1.0 : r - 1.0;
             return Math.Sqrt(rho * rho + p.z * p.z) - minorRadius;
+        }
+        /// <summary>
+        /// The uv position of <paramref name="p"/> (in the unit system), which is on the outer or on the inner sheet
+        /// (<paramref name="lemon"/>). Where the sheets are close together <see cref="PositionOfInUnit"/> could take the wrong one.
+        /// </summary>
+        private GeoPoint2D PositionOnSheet(GeoPoint p, bool lemon)
+        {
+            if (minorRadius <= 1.0) return PositionOfInUnit(p);
+            double r = Math.Sqrt(p.x * p.x + p.y * p.y);
+            double u = Math.Atan2(p.y, p.x);
+            if (lemon) u += Math.PI; // the core point is on the opposite side of the axis
+            GeoPoint2D res = new GeoPoint2D(u, Math.Atan2(p.z, lemon ? -(r + 1.0) : r - 1.0));
+            if (res.x < 0.0) res.x += 2 * Math.PI;
+            if (res.y < 0.0) res.y += 2 * Math.PI;
+            if (!domain.IsEmpty()) SurfaceHelper.AdjustPeriodic(this, domain, ref res);
+            return res;
         }
 
         /// <summary>
