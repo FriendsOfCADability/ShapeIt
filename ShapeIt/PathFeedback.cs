@@ -22,7 +22,10 @@ namespace ShapeIt
         {
             if (!parametricPath.TryGetDistance(first, second, arcDistance, out _, out GeoVector direction)) return new GeoObjectList();
             Path path = parametricPath.Path;
-            GeoVector side = (path.GetPlane().Normal ^ direction).Normalized;
+            GeoVector side = parametricPath.GetNormal(first, second) ^ direction;
+            if (side.Length < 1e-3) side = vw.Projection.Direction ^ direction; // arcs with a common axis
+            if (side.Length < 1e-3) return new GeoObjectList();
+            side.Norm();
             List<GeoPoint> points = new List<GeoPoint>(path.Vertices);
             points.AddRange(path.Curves.OfType<Ellipse>().Select(e => e.PointAt(0.5)));
             GeoPoint center = new GeoPoint(points.ToArray());
@@ -62,7 +65,7 @@ namespace ShapeIt
             ParametricPath.Band current = toShow.GetBand(band.Second[0], band.SecondPoint);
             if (current == null) return;
             GeoVector direction = (current.SecondPoint - current.FirstPoint).Normalized;
-            GeoVector side = toShow.Path.GetPlane().Normal ^ direction;
+            GeoVector side = toShow.GetNormal(band.Second[0]) ^ direction;
             feedback.Arrows.AddRange(FeedbackArrow.MakePlanarLengthArrow(current.FirstPoint, current.SecondPoint, direction, side, current.SecondPoint, vw,
                 MovingSides(mode != DistanceMode.MoveSecond, mode != DistanceMode.MoveFirst)));
         }
@@ -89,7 +92,12 @@ namespace ShapeIt
             else
             {
                 GeoVector direction = first.StartDirection.Normalized;
-                GeoVector side = path.GetPlane().Normal ^ direction;
+                GeoVector side = toShow.GetNormal(telescope.Segment[0]) ^ direction;
+                if (!toShow.IsPlanar)
+                {   // there is no plane for the dimension, so it should be readable in this view
+                    GeoVector inView = vw.Projection.Direction.Normalized ^ direction;
+                    if (inView.Length > 1e-3) side = inView;
+                }
                 if (telescope.Opposite >= 0 && (path.Curve(telescope.Opposite).StartPoint - first.StartPoint) * side > 0) side = -side; // outside of the band
                 feedback.Arrows.AddRange(FeedbackArrow.MakePlanarLengthArrow(first.StartPoint, last.EndPoint, direction, side, first.StartPoint, vw, MovingSides(startMoves, endMoves)));
             }
@@ -108,7 +116,7 @@ namespace ShapeIt
             ParametricPath.LineAngle current = toShow.GetLineAngle(angle.Line[0], angle.AtEnd);
             if (current == null || current.Value < 1e-6) return; // parallel lines: there is no arc for the dimension
             GeoVector normal = current.ReferenceDirection ^ current.LineDirection;
-            if (Precision.IsNullVector(normal)) normal = toShow.Path.GetPlane().Normal; // 180°
+            if (Precision.IsNullVector(normal)) normal = toShow.GetNormal(angle.Line[0]); // 180°
             double radius = current.Arc.Length > 0 ? ((Ellipse)toShow.Path.Curve(current.Arc[0])).MajorRadius : 15 * vw.Projection.DeviceToWorldFactor;
             feedback.Arrows.AddRange(FeedbackArrow.MakePlanarAngleArrow(current.Pivot, current.Pivot + radius * current.ReferenceDirection.Normalized, normal, current.Value, vw,
                 FeedbackArrow.ArrowFlags.secondRed));
@@ -128,7 +136,7 @@ namespace ShapeIt
 
         private static GeoObjectList Marks(ParametricPath parametricPath, IEnumerable<GeoPoint> points, IView vw)
         {
-            Plane plane = parametricPath.Path.GetPlane();
+            Plane plane = parametricPath.IsPlanar ? parametricPath.Path.GetPlane() : vw.Projection.ProjectionPlane;
             return Helper.ThickCurvesFromCurves(points.Select(center =>
             {
                 Ellipse circle = Ellipse.Construct();
@@ -137,10 +145,10 @@ namespace ShapeIt
             }));
         }
 
-        /// <summary>The index of the curve, which is closest to the point in the plane of the path</summary>
+        /// <summary>The index of the curve, which is closest to the point</summary>
         public static int ClosestCurve(ParametricPath parametricPath, GeoPoint point)
         {
-            return parametricPath.GetClosestCurve(new Axis(point, parametricPath.Path.GetPlane().Normal), out _);
+            return parametricPath.GetClosestCurve(point);
         }
 
         /// <summary>

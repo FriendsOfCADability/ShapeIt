@@ -10,7 +10,7 @@ using Path = CADability.GeoObject.Path;
 namespace ShapeIt
 {
     /// <summary>
-    /// Modifies a band in a planar path: either its width, see <see cref="ParametricPath.ModifyBandWidth"/>, or its length or the angle of a bend at the
+    /// Modifies a band in a path: either its width (only in planar paths), see <see cref="ParametricPath.ModifyBandWidth"/>, or its length or the angle of a bend at the
     /// selected position, see <see cref="ParametricPath.ModifyTelescope"/>. Also modifies the angle between two lines, see <see cref="ParametricPath.ModifyLineAngle"/>.
     /// </summary>
     internal class PathBandAction : ConstructAction

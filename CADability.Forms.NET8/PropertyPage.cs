@@ -1107,7 +1107,8 @@ namespace CADability.Forms.NET8
             if (toShow != null)
             {
                 int ind = FindEntry(toShow);
-                if (ind >= 0) VerticalScroll.Value = ind * lineHeight; // not testes yet
+                // without a scrollbar everything is visible. An invalid value would throw an exception
+                if (ind >= 0 && VerticalScroll.Visible) VerticalScroll.Value = Math.Min(ind * lineHeight, VerticalScroll.Maximum);
             }
         }
         private IPropertyEntry Search(string helpResourceID)

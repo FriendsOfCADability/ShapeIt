@@ -126,7 +126,7 @@ namespace CADability.UserInterface
 		}
 
 		/// <summary>
-		/// Returns null, if the path doesn't only consist of lines and circular arcs in a common plane
+		/// Returns null, if the path doesn't only consist of lines and circular arcs
 		/// </summary>
 		private ParametricPath CreateParametricPath()
 		{

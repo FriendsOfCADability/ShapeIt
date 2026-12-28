@@ -12,7 +12,7 @@ using Path = CADability.GeoObject.Path;
 namespace ShapeIt
 {
     /// <summary>
-    /// Modifies the distance of two parallel lines or two arcs in a planar path, see <see cref="ParametricPath.ModifyDistance"/>.
+    /// Modifies the distance of two parallel lines or two arcs in a path, see <see cref="ParametricPath.ModifyDistance"/>.
     /// The first curve may be selected in this action.
     /// </summary>
     internal class PathDistanceAction : ConstructAction

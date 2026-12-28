@@ -10,7 +10,7 @@ using Path = CADability.GeoObject.Path;
 namespace ShapeIt
 {
     /// <summary>
-    /// Modifies the radius of one or more arcs in a planar path, see <see cref="ParametricPath.ModifyRadius"/>
+    /// Modifies the radius of one or more arcs in a path, see <see cref="ParametricPath.ModifyRadius"/>
     /// </summary>
     internal class PathRadiusAction : ConstructAction
     {

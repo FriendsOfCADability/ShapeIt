@@ -10,7 +10,7 @@ using Path = CADability.GeoObject.Path;
 namespace ShapeIt
 {
     /// <summary>
-    /// Rounds or chamfers one or more corners of a planar path, see <see cref="ParametricPath.RoundCorners"/> and <see cref="ParametricPath.ChamferCorners"/>.
+    /// Rounds or chamfers one or more corners of a path, see <see cref="ParametricPath.RoundCorners"/> and <see cref="ParametricPath.ChamferCorners"/>.
     /// More corners can be added or removed by clicking close to them.
     /// </summary>
     internal class PathCornerAction : ConstructAction

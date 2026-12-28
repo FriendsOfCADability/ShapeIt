@@ -2187,7 +2187,7 @@ namespace ShapeIt
         }
 
         /// <summary>
-        /// The entries to modify distances and radii of a planar path. Which entries are offered depends on the single curve of the path, which was clicked.
+        /// The entries to modify distances, radii, angles and corners of a path. Which entries are offered depends on the single curve of the path, which was clicked.
         /// </summary>
         private List<IPropertyEntry> GetPathModificationProperties(Path path, IView vw)
         {
@@ -2196,7 +2196,7 @@ namespace ShapeIt
             GeoPoint touchingPoint = GeoPoint.Invalid;
             if (lastClickPickArea == null && modifiedPathCurve.path != path) return res; // not a single click
             ParametricPath parametricPath = ParametricPath.Create(path);
-            if (parametricPath == null) return res; // not planar or unsupported curves
+            if (parametricPath == null) return res; // straight or unsupported curves
             if (lastClickPickArea != null) index = PathFeedback.CurveUnderCursor(parametricPath, lastClickPickArea, out touchingPoint);
             else if (modifiedPathCurve.index < parametricPath.Count) (_, index, touchingPoint) = modifiedPathCurve;
             if (index < 0) return res;

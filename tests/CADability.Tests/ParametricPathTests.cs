@@ -1026,5 +1026,286 @@ namespace CADability.Tests
             Assert.AreEqual(5.0, Radius(opened, 1), 1e-7);
             Assert.IsTrue(Radius(opened, 3) > 5.5);
         }
+
+        #region paths, which are not planar
+        private static Path MakePolyline(bool closed, params double[] xyz)
+        {
+            GeoPoint[] points = Enumerable.Range(0, xyz.Length / 3).Select(i => new GeoPoint(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2])).ToArray();
+            int n = closed ? points.Length : points.Length - 1;
+            return MakePath(Enumerable.Range(0, n).Select(i => (ICurve)Line.TwoPoints(points[i], points[(i + 1) % points.Length])).ToArray());
+        }
+        /// <summary>Along the x-, y-, z- and x-axis</summary>
+        private static Path Wire() => MakePolyline(false, 0, 0, 0, 20, 0, 0, 20, 20, 0, 20, 20, 20, 40, 20, 20);
+        /// <summary>Along 6 edges of a cube</summary>
+        private static Path CubeLoop() => MakePolyline(true, 0, 0, 0, 20, 0, 0, 20, 20, 0, 20, 20, 20, 0, 20, 20, 0, 0, 20);
+        /// <summary>The corners are not coplanar and there are no right angles</summary>
+        private static Path SkewQuad() => MakePolyline(true, 0, 0, 0, 20, 1, 3, 22, 18, -4, 1, 21, 6);
+        private static Path RoundAll(Path path, double radius)
+        {
+            ParametricPath pp = ParametricPath.Create(path);
+            Assert.IsFalse(pp.IsPlanar);
+            return pp.RoundCorners(pp.GetCorners(), radius);
+        }
+
+        private static void AssertVertices3d(Path path, params double[] xyz)
+        {
+            Assert.IsNotNull(path, "the modification failed");
+            for (int i = 0; i < xyz.Length / 3; i++)
+            {
+                GeoPoint p = i < path.CurveCount ? path.Curve(i).StartPoint : path.EndPoint;
+                Assert.IsTrue((p | new GeoPoint(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2])) < 1e-7, $"vertex {i} is {p.x}, {p.y}, {p.z}");
+            }
+        }
+
+        /// <summary>Connected, and all arcs are tangential to the lines</summary>
+        private static void AssertRounded(Path path, int numberOfArcs, double radius)
+        {
+            Assert.IsNotNull(path, "the modification failed");
+            Assert.AreEqual(numberOfArcs, path.Curves.OfType<Ellipse>().Count());
+            for (int i = 0; i < (path.IsClosed ? path.CurveCount : path.CurveCount - 1); i++)
+            {
+                ICurve curve = path.Curve(i), next = path.Curve((i + 1) % path.CurveCount);
+                Assert.IsTrue((curve.EndPoint | next.StartPoint) < 1e-8, $"gap after curve {i}");
+                if (curve is Ellipse || next is Ellipse) Assert.AreEqual(1.0, curve.EndDirection.Normalized * next.StartDirection.Normalized, 1e-10, $"curve {i} is not tangential");
+            }
+            foreach (Ellipse arc in path.Curves.OfType<Ellipse>()) Assert.AreEqual(radius, arc.MajorRadius, 1e-7);
+        }
+
+        [TestMethod]
+        public void Spatial_round_chamfer_and_remove()
+        {
+            foreach (Path path in new[] { Wire(), CubeLoop(), SkewQuad() })
+            {
+                ParametricPath pp = ParametricPath.Create(path);
+                int[] corners = pp.GetCorners();
+                Assert.AreEqual(path.IsClosed ? path.CurveCount : path.CurveCount - 1, corners.Length);
+                Path rounded = pp.RoundCorners(corners, 3);
+                AssertRounded(rounded, corners.Length, 3);
+                Assert.AreEqual(path.IsClosed, rounded.IsClosed);
+                Assert.IsNull(pp.RoundCorners(corners, 100));
+                // remove one, then all
+                ParametricPath roundedPath = ParametricPath.Create(rounded);
+                int arc = Enumerable.Range(0, rounded.CurveCount).First(i => rounded.Curve(i) is Ellipse);
+                int[] removable = roundedPath.GetRemovableCurves(arc);
+                CollectionAssert.AreEqual(new[] { arc }, removable);
+                AssertRounded(roundedPath.RemoveCurves(removable), corners.Length - 1, 3);
+                int[] same = roundedPath.GetSameRemovableCurves(arc, out int number);
+                Assert.AreEqual(corners.Length, number);
+                AssertUnchanged(path, roundedPath.RemoveCurves(same), Enumerable.Range(0, path.CurveCount).ToArray());
+
+                Path chamfered = pp.ChamferCorners(corners, 2, 3);
+                Assert.AreEqual(path.CurveCount + corners.Length, chamfered.CurveCount);
+                ParametricPath chamferedPath = ParametricPath.Create(chamfered);
+                int[] sameChamfer = chamferedPath.GetSameRemovableCurves(1, out number);
+                Assert.IsTrue(number > 0);
+                Assert.AreEqual(chamfered.CurveCount - number, chamferedPath.RemoveCurves(sameChamfer).CurveCount);
+            }
+            // the roundings exactly meet: the line between them vanishes
+            Path meeting = ParametricPath.Create(Wire()).RoundCorners(new[] { 0, 1 }, 10);
+            AssertRounded(meeting, 2, 10);
+            Assert.AreEqual(5, meeting.CurveCount);
+        }
+
+        [TestMethod]
+        public void Spatial_line_length_of_open_path()
+        {
+            Path path = Wire();
+            ParametricPath pp = ParametricPath.Create(path);
+            ParametricPath.Telescope telescope = pp.GetTelescope(1, new GeoPoint(20, 5, 0));
+            Assert.AreEqual(20, telescope.Value, 1e-9);
+            // the shorter part moves
+            AssertVertices3d(pp.ModifyTelescope(telescope, 25), 0, -5, 0, 20, -5, 0, 20, 20, 0, 20, 20, 20, 40, 20, 20);
+            AssertVertices3d(pp.ModifyTelescope(telescope, 25, ParametricPath.DistanceMode.MoveFirst), 0, 0, 0, 20, 0, 0, 20, 25, 0, 20, 25, 20, 40, 25, 20);
+            Path rounded = RoundAll(path, 3);
+            pp = ParametricPath.Create(rounded);
+            telescope = pp.GetTelescope(2, GeoPoint.Invalid);
+            Path longer = pp.ModifyTelescope(telescope, telescope.Value + 5);
+            AssertRounded(longer, 3, 3);
+            Assert.AreEqual(rounded.Length + 5, longer.Length, 1e-7);
+            // the angle of a bend: the rest is rotated
+            ParametricPath.Telescope bend = pp.GetTelescope(1, GeoPoint.Invalid);
+            Assert.IsTrue(bend.IsBend);
+            Path bent = pp.ModifyTelescope(bend, Math.PI / 3);
+            AssertRounded(bent, 3, 3);
+            Assert.AreEqual(rounded.Length - 3 * Math.PI / 6, bent.Length, 1e-7);
+        }
+
+        [TestMethod]
+        public void Spatial_line_length_of_closed_path()
+        {
+            Path loop = CubeLoop();
+            ParametricPath pp = ParametricPath.Create(loop);
+            // the plane also cuts the opposite edge
+            Path longer = pp.ModifyTelescope(pp.GetTelescope(0, new GeoPoint(5, 0, 0)), 30, ParametricPath.DistanceMode.MoveSecond);
+            Assert.IsNotNull(longer);
+            Assert.AreEqual(30, longer.Curve(0).Length, 1e-9);
+            Assert.AreEqual(30, longer.Curve(3).Length, 1e-9);
+            Assert.AreEqual(140, longer.Length, 1e-9);
+            // which vertices are moved depends on the selected point
+            Path quad = MakePolyline(true, 0, 0, 0, 20, 0, 0, 20, 20, 5, 8, 20, 0);
+            pp = ParametricPath.Create(quad);
+            ParametricPath.Telescope left = pp.GetTelescope(0, new GeoPoint(4, 0, 0)), right = pp.GetTelescope(0, new GeoPoint(12, 0, 0));
+            ParametricPath.DistanceMode MoveEnd(ParametricPath.Telescope t) => t.SecondAtEnd ? ParametricPath.DistanceMode.MoveSecond : ParametricPath.DistanceMode.MoveFirst;
+            AssertVertices3d(pp.ModifyTelescope(left, 25, MoveEnd(left)), 0, 0, 0, 25, 0, 0, 25, 20, 5, 13, 20, 0);
+            AssertVertices3d(pp.ModifyTelescope(right, 25, MoveEnd(right)), 0, 0, 0, 25, 0, 0, 25, 20, 5, 8, 20, 0);
+            // the roundings are still tangential, although some lines change their direction
+            Path rounded = RoundAll(SkewQuad(), 3);
+            pp = ParametricPath.Create(rounded);
+            for (int i = 0; i < rounded.CurveCount; i++)
+            {
+                if (!(rounded.Curve(i) is Line line)) continue;
+                ParametricPath.Telescope telescope = pp.GetTelescope(i, line.PointAt(0.3));
+                Assert.IsNotNull(telescope);
+                Path result = pp.ModifyTelescope(telescope, telescope.Value + 4);
+                AssertRounded(result, 4, 3);
+                Assert.IsNull(pp.ModifyTelescope(telescope, -1));
+            }
+            Assert.IsNull(pp.GetTelescope(Enumerable.Range(0, rounded.CurveCount).First(i => rounded.Curve(i) is Ellipse), GeoPoint.Invalid));
+        }
+
+        [TestMethod]
+        public void Spatial_distance_of_parallel_lines()
+        {
+            Path wire = RoundAll(Wire(), 3);
+            ParametricPath pp = ParametricPath.Create(wire);
+            // the first and the last line: 20 in y and in z
+            Assert.AreEqual(Math.Sqrt(800), pp.GetDistance(0, 6), 1e-9);
+            Path result = pp.ModifyDistance(0, 6, 2 * Math.Sqrt(800));
+            AssertRounded(result, 3, 3);
+            Assert.AreEqual(2 * Math.Sqrt(800), ParametricPath.Create(result).GetDistance(0, 6), 1e-9);
+            Assert.IsTrue((result.EndPoint | new GeoPoint(40, 40, 40)) < 1e-7);
+            Assert.IsTrue((result.StartPoint | wire.StartPoint) < 1e-9);
+            // the loop: the opposite edges of the cube
+            ParametricPath loop = ParametricPath.Create(CubeLoop());
+            Path moved = loop.ModifyDistance(0, 3, 2 * Math.Sqrt(800), ParametricPath.DistanceMode.Symmetric);
+            Assert.IsNotNull(moved);
+            for (int i = 0; i < 6; i++) Assert.IsTrue(Precision.SameDirection(loop.Path.Curve(i).StartDirection, moved.Curve(i).StartDirection, false));
+            Assert.IsTrue(loop.GetDistanceProposals(0).Count > 0);
+        }
+
+        [TestMethod]
+        public void Spatial_radius()
+        {
+            foreach (Path path in new[] { RoundAll(Wire(), 3), RoundAll(CubeLoop(), 3), RoundAll(SkewQuad(), 3) })
+            {
+                ParametricPath pp = ParametricPath.Create(path);
+                int arc = Enumerable.Range(0, path.CurveCount).First(i => path.Curve(i) is Ellipse);
+                Assert.IsTrue(pp.IsCorner(arc));
+                int[] all = pp.GetArcsWithSameRadius(arc);
+                AssertRounded(pp.ModifyRadius(all, 4, false), all.Length, 4);
+                Assert.IsNull(pp.ModifyRadius(all, 15, false));
+                Path single = pp.ModifyRadius(new[] { arc }, 4, false);
+                Assert.AreEqual(4.0, Radius(single, arc), 1e-9);
+                bool possible = pp.CanModifyRadius(new[] { arc }, true, out bool centerMoves);
+                // four lines with fixed directions in space can only be scaled
+                Assert.AreEqual(path.CurveCount != 8, possible);
+                if (!possible) continue;
+                Assert.IsFalse(centerMoves);
+                Path fixedCenter = pp.ModifyRadius(new[] { arc }, 4, true);
+                Assert.AreEqual(4.0, Radius(fixedCenter, arc), 1e-7);
+                Assert.IsTrue((Center(path, arc) | Center(fixedCenter, arc)) < 1e-7);
+            }
+        }
+
+        [TestMethod]
+        public void Spatial_half_circle_and_cove()
+        {
+            Path hairpin = MakePath(MakeLine(0, 0, 20, 0), MakeArc(20, 5, 5, -90, 180), MakeLine(20, 10, 0, 10), Line.TwoPoints(new GeoPoint(0, 10, 0), new GeoPoint(0, 10, 10)));
+            ParametricPath pp = ParametricPath.Create(hairpin);
+            Assert.IsFalse(pp.IsPlanar);
+            Path wider = pp.ModifyDistance(0, 2, 14);
+            Assert.AreEqual(7.0, Radius(wider, 1), 1e-9);
+            AssertVertices3d(wider, 0, 0, 0, 20, 0, 0, 20, 14, 0, 0, 14, 0, 0, 14, 10);
+            Path radius = pp.ModifyRadius(new[] { 1 }, 7, true);
+            AssertVertices3d(radius, 0, -2, 0, 20, -2, 0, 20, 12, 0, 0, 12, 0, 0, 12, 10);
+            AssertVertices3d(pp.ModifyTelescope(pp.GetTelescope(2, GeoPoint.Invalid), 30), 0, 0, 0, 20, 0, 0, 20, 10, 0, -10, 10, 0, -10, 10, 10);
+            // a cove in the corner (20, 0)
+            Path cove = MakePath(MakeLine(0, 0, 17, 0), MakeArc(20, 0, 3, 180, -90), MakeLine(20, 3, 20, 20), Line.TwoPoints(new GeoPoint(20, 20, 0), new GeoPoint(20, 20, 10)));
+            pp = ParametricPath.Create(cove);
+            Path larger = pp.ModifyRadius(new[] { 1 }, 5, false);
+            AssertVertices3d(larger, 0, 0, 0, 15, 0, 0, 20, 5, 0, 20, 20, 0, 20, 20, 10);
+            Path dragged = pp.MoveVertex(3, new GeoPoint(25, 22, 1));
+            Assert.IsNotNull(dragged);
+            Assert.IsTrue((Center(dragged, 1) | new GeoPoint(25, 0, 1)) < 1e-7);
+        }
+
+        [TestMethod]
+        public void Spatial_line_angle()
+        {
+            Path wire = Wire();
+            ParametricPath pp = ParametricPath.Create(wire);
+            // the rest of the path is also rotated
+            ParametricPath.LineAngle angle = pp.GetLineAngle(1, new GeoPoint(20, 2, 0));
+            Assert.AreEqual(0, angle.Reference);
+            Assert.AreEqual(Math.PI / 2, angle.Value, 1e-9);
+            Path result = pp.ModifyLineAngle(angle, Math.PI / 3);
+            double s = 20 * Math.Sqrt(0.75);
+            AssertVertices3d(result, 0, 0, 0, 20, 0, 0, 10, s, 0, 10, s, 20);
+            Assert.AreEqual(wire.Length, result.Length, 1e-9);
+            foreach (Path rounded in new[] { RoundAll(Wire(), 3), RoundAll(CubeLoop(), 3), RoundAll(SkewQuad(), 3) })
+            {
+                pp = ParametricPath.Create(rounded);
+                for (int i = 0; i < rounded.CurveCount; i++)
+                {
+                    foreach (bool atEnd in new[] { false, true })
+                    {
+                        angle = pp.GetLineAngle(i, atEnd);
+                        if (angle == null) continue;
+                        foreach (double change in new[] { -0.1, 0.1 })
+                        {
+                            result = pp.ModifyLineAngle(angle, angle.Value + change);
+                            AssertRounded(result, rounded.Curves.OfType<Ellipse>().Count(), 3);
+                            Assert.AreEqual(angle.Value + change, ParametricPath.Create(result).GetLineAngle(i, atEnd).Value, 1e-7);
+                            Assert.IsTrue((Center(result, angle.Arc[0]) | angle.Pivot) < 1e-7);
+                        }
+                    }
+                }
+            }
+        }
+
+        [TestMethod]
+        public void Spatial_move_vertex()
+        {
+            // right angles are preserved, as far as possible the vertices slide along the lines
+            AssertVertices3d(ParametricPath.Create(Wire()).MoveVertex(2, new GeoPoint(23, 24, 5)), 0, 0, 5, 23, 0, 5, 23, 24, 5, 23, 24, 20, 40, 24, 20);
+            AssertVertices3d(ParametricPath.Create(Wire()).MoveVertex(4, new GeoPoint(45, 25, 26)), 0, 0, 0, 20, 0, 0, 20, 25, 0, 20, 25, 26, 45, 25, 26);
+            AssertVertices3d(ParametricPath.Create(CubeLoop()).MoveVertex(1, new GeoPoint(25, 1, 2)), 0, 1, 2, 25, 1, 2, 25, 20, 2, 25, 20, 20, 0, 20, 20, 0, 1, 20);
+            // no right angles: the other vertices are fixed
+            Path quad = SkewQuad();
+            AssertVertices3d(ParametricPath.Create(quad).MoveVertex(1, new GeoPoint(25, 0, 0)), 0, 0, 0, 25, 0, 0, 22, 18, -4, 1, 21, 6);
+            // the contact point of a rounding
+            foreach (Path rounded in new[] { RoundAll(Wire(), 3), RoundAll(SkewQuad(), 3), RoundAll(CubeLoop(), 3) })
+            {
+                ParametricPath pp = ParametricPath.Create(rounded);
+                for (int i = 0; i < rounded.CurveCount; i++)
+                {
+                    GeoPoint target = Vertex(rounded, i) + new GeoVector(0.7, -0.5, 0.6);
+                    Path result = pp.MoveVertex(i, target);
+                    AssertRounded(result, rounded.Curves.OfType<Ellipse>().Count(), 3);
+                    Assert.IsTrue((Vertex(result, i) | target) < 1e-7);
+                }
+            }
+        }
+
+        [TestMethod]
+        public void Spatial_divided_curves_and_closest_curve()
+        {
+            Path divided = MakePolyline(true, 0, 0, 0, 8, 0, 0, 20, 0, 0, 22, 18, -4, 1, 21, 6);
+            ParametricPath pp = ParametricPath.Create(divided);
+            Assert.AreEqual(4, pp.GetCorners().Length);
+            Path result = pp.MoveVertex(2, new GeoPoint(20, 10, 10));
+            Assert.IsNotNull(result);
+            Assert.IsTrue(Geometry.DistPL(result.Curve(0).EndPoint, result.Curve(0).StartPoint, result.Curve(1).EndPoint) < 1e-9);
+            ParametricPath.Telescope telescope = pp.GetTelescope(0, new GeoPoint(4, 0, 0));
+            Assert.AreEqual(20, telescope.Value, 1e-9);
+            Assert.AreEqual(25, pp.ModifyTelescope(telescope, 25).Curve(0).Length + pp.ModifyTelescope(telescope, 25).Curve(1).Length, 1e-9);
+
+            pp = ParametricPath.Create(RoundAll(Wire(), 3));
+            Assert.AreEqual(2, pp.GetClosestCurve(new Axis(new GeoPoint(100, 10, 0.1), GeoVector.XAxis), out GeoPoint point));
+            Assert.IsTrue((point | new GeoPoint(20, 10, 0)) < 1e-6);
+            Assert.AreEqual(1, pp.GetClosestCurve(new GeoPoint(20, 0, 0)));
+            Assert.IsNull(pp.GetBand(0, GeoPoint.Invalid));
+        }
+        #endregion
     }
 }

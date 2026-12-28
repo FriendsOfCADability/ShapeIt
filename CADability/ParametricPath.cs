@@ -8,7 +8,7 @@ using System.Linq;
 namespace CADability
 {
     /// <summary>
-    /// Modifies distances and radii of a planar <see cref="Path"/>, which consists of lines and circular arcs. This is for paths what
+    /// Modifies distances and radii of a <see cref="Path"/>, which consists of lines and circular arcs. This is for paths what
     /// <see cref="Parametric"/> is for shells: the number and the order of the curves is preserved.
     /// <para>
     /// The curves are described by their unbounded geometry (lines by direction and offset, arcs by center and radius). The conditions, which
@@ -20,10 +20,12 @@ namespace CADability
     /// A modification affects as few curves as possible: first only the curves to modify and the arcs, which depend on them, may change. Only if this
     /// is not possible, the connected curves are successively also released.
     /// </para>
+    /// This description applies to planar paths. Paths, which are not planar, are handled by <see cref="Spatial"/>: most modifications only
+    /// need the plane of two connected lines or no plane at all. Bands are only available for planar paths.
     /// The original path is never changed. All modifying methods refer to the original path and return a new path, or null, if the
     /// modification is not possible. To combine modifications, create a new ParametricPath from the result.
     /// </summary>
-    public class ParametricPath
+    public partial class ParametricPath
     {
         /// <summary>
         /// How two consecutive curves of the path are connected
@@ -140,15 +142,35 @@ namespace CADability
         }
 
         /// <summary>
-        /// Creates a ParametricPath for the provided path. Returns null, if this kind of path is not supported: it must be planar
-        /// and may only contain lines, circular arcs and polylines. Polylines (and other composed curves) are decomposed into their lines, in this
+        /// For <see cref="Spatial"/>: only the members, which don't refer to the plane, are initialized
+        /// </summary>
+        private ParametricPath(Path path, bool spatial)
+        {
+            this.path = path;
+            count = path.CurveCount;
+            closed = path.IsClosed;
+            size = 1.0;
+            isArc = path.Curves.Select(c => c is Ellipse).ToArray();
+            sweep = path.Curves.Select(c => c is Ellipse arc ? Math.Abs(arc.SweepParameter) : 0.0).ToArray();
+            joints = new Joint[closed ? count : count - 1];
+            for (int i = 0; i < joints.Length; i++)
+            {
+                GeoVector dir1 = path.Curve(i).EndDirection.Normalized, dir2 = path.Curve(Next(i)).StartDirection.Normalized;
+                joints[i] = (dir1 ^ dir2).Length < angularPrecision ? Joint.Tangential : Math.Abs(dir1 * dir2) < angularPrecision ? Joint.Perpendicular : Joint.Connected;
+            }
+            conditions = new List<Condition>();
+        }
+
+        /// <summary>
+        /// Creates a ParametricPath for the provided path. Returns null, if this kind of path is not supported: it
+        /// may only contain lines, circular arcs and polylines and must not be straight. Polylines (and other composed curves) are decomposed into their lines, in this
         /// case <see cref="Path"/> is a flattened clone of the provided path. All indices refer to <see cref="Path"/>.
         /// </summary>
         /// <param name="path">The path to modify, it will not be changed</param>
         /// <returns>The ParametricPath or null</returns>
         public static ParametricPath Create(Path path)
         {
-            if (path == null || path.CurveCount == 0 || path.GetPlanarState() != PlanarState.Planar) return null;
+            if (path == null || path.CurveCount == 0) return null;
             if (path.Curves.Any(c => c.IsComposed))
             {
                 Path flattened = (Path)path.Clone();
@@ -165,6 +187,7 @@ namespace CADability
             }
             // a straight path has no defined plane, although GetPlanarState may return Planar
             if (path.Curves.All(c => c is Line && Precision.SameDirection(c.StartDirection, path.StartDirection, false))) return null;
+            if (path.GetPlanarState() != PlanarState.Planar) return new Spatial(path);
             return new ParametricPath(path);
         }
 
@@ -173,6 +196,15 @@ namespace CADability
         /// The original path. This is the path provided to <see cref="Create(Path)"/> or a flattened clone of it. Must not be modified.
         /// </summary>
         public Path Path => path;
+
+        /// <summary>false: the curves don't have a common plane, some modifications are not available</summary>
+        public virtual bool IsPlanar => true;
+
+        /// <summary>
+        /// The normal of the plane of the path. If the path is not planar, it is the normal of a plane, which contains the first curve and
+        /// the second (parallel) line or, if there is no second curve, an adjacent curve
+        /// </summary>
+        public virtual GeoVector GetNormal(int first, int second = -1) => plane.Normal;
 
         /// <summary>The number of curves in the path</summary>
         public int Count => count;
@@ -196,14 +228,14 @@ namespace CADability
         /// </summary>
         public double GetDistance(int first, int second, ArcDistance arcDistance = ArcDistance.Centers)
         {
-            return TryGetDistance2D(first, second, arcDistance, out double distance, out _) ? distance : double.NaN;
+            return TryGetDistance(first, second, arcDistance, out double distance, out _) ? distance : double.NaN;
         }
 
         /// <summary>
         /// Returns the distance of two parallel lines or of two arcs and the (normalized) direction from the first to the second curve.
         /// </summary>
         /// <returns>false, if there is no such distance</returns>
-        public bool TryGetDistance(int first, int second, ArcDistance arcDistance, out double distance, out GeoVector direction)
+        public virtual bool TryGetDistance(int first, int second, ArcDistance arcDistance, out double distance, out GeoVector direction)
         {
             bool ok = TryGetDistance2D(first, second, arcDistance, out distance, out GeoVector2D direction2d);
             direction = ok ? plane.ToGlobal(direction2d) : GeoVector.NullVector;
@@ -248,12 +280,18 @@ namespace CADability
         }
 
         /// <summary>
+        /// The index of the curve, which is closest to the provided point
+        /// </summary>
+        public virtual int GetClosestCurve(GeoPoint point) => GetClosestCurve(new Axis(point, plane.Normal), out _);
+
+        /// <summary>
         /// Finds the curve, which is closest to the intersection point of the provided beam (e.g. the mouse position) with the plane of the path.
+        /// If the path is not planar, it is the curve closest to the beam.
         /// </summary>
         /// <param name="beam">The beam</param>
         /// <param name="point">The point on the curve</param>
         /// <returns>The index of the curve or -1, if the beam is parallel to the plane</returns>
-        public int GetClosestCurve(Axis beam, out GeoPoint point)
+        public virtual int GetClosestCurve(Axis beam, out GeoPoint point)
         {
             point = GeoPoint.Invalid;
             double slope = beam.Direction.Normalized * plane.Normal;
@@ -312,7 +350,7 @@ namespace CADability
         /// Is this arc the rounding or the cove of a corner (and not the end of a slotted hole)? Usually the radius of such an arc
         /// is changed while the two lines keep their position.
         /// </summary>
-        public bool IsCorner(int index)
+        public virtual bool IsCorner(int index)
         {
             if (!isArc[index] || !TryGetNeighbours(index, out int previous, out int next)) return false;
             if (isArc[previous] || isArc[next] || previous == next) return false;
@@ -328,7 +366,7 @@ namespace CADability
         /// </summary>
         public int[] GetArcsWithSameRadius(int index)
         {
-            return Enumerable.Range(0, count).Where(i => isArc[i] && Math.Abs(original[3 * i + 2] - original[3 * index + 2]) * size < Precision.eps).ToArray();
+            return Enumerable.Range(0, count).Where(i => isArc[i] && Math.Abs(((Ellipse)path.Curve(i)).MajorRadius - ((Ellipse)path.Curve(index)).MajorRadius) < Precision.eps).ToArray();
         }
 
         /// <summary>
@@ -337,7 +375,7 @@ namespace CADability
         /// For arcs, which are not corners, and for the lines between such arcs, it is the distance of the arcs. Only distances are
         /// returned, which can actually be modified.
         /// </summary>
-        public List<DistanceProposal> GetDistanceProposals(int index)
+        public virtual List<DistanceProposal> GetDistanceProposals(int index)
         {
             List<DistanceProposal> res = new List<DistanceProposal>();
             if (isArc[index])
@@ -404,7 +442,7 @@ namespace CADability
         {
             centerMoves = false;
             if (arcs.Length == 0 || arcs.Any(i => !isArc[i])) return false;
-            double radius = original[3 * arcs[0] + 2] * size;
+            double radius = ((Ellipse)path.Curve(arcs[0])).MajorRadius;
             Path result = ModifyRadius(arcs, 1.001 * radius, keepCenter) ?? ModifyRadius(arcs, 0.999 * radius, keepCenter);
             if (result == null) return false;
             centerMoves = arcs.Any(i => (((Ellipse)result.Curve(i)).Center | ((Ellipse)path.Curve(i)).Center) > 1e-6 * radius);
@@ -424,7 +462,7 @@ namespace CADability
         /// <param name="moreFirst">More curves, which are moved (or stay fixed) together with the first curve</param>
         /// <param name="moreSecond">More curves, which are moved (or stay fixed) together with the second curve</param>
         /// <returns>The modified path or null, if not possible</returns>
-        public Path ModifyDistance(int first, int second, double distance, DistanceMode mode = DistanceMode.MoveSecond,
+        public virtual Path ModifyDistance(int first, int second, double distance, DistanceMode mode = DistanceMode.MoveSecond,
             ArcDistance arcDistance = ArcDistance.Centers, IEnumerable<int> moreFirst = null, IEnumerable<int> moreSecond = null)
         {
             if (!(distance > 0) || double.IsInfinity(distance)) return null;
@@ -447,7 +485,7 @@ namespace CADability
         /// </summary>
         /// <param name="toMove">The indices of the curves and the movement in the plane of the path</param>
         /// <returns>The modified path or null, if not possible</returns>
-        public Path MoveCurves(Dictionary<int, GeoVector> toMove)
+        public virtual Path MoveCurves(Dictionary<int, GeoVector> toMove)
         {
             return MoveCurves(toMove.ToDictionary(kv => kv.Key, kv => plane.Project(kv.Value)));
         }
@@ -483,7 +521,7 @@ namespace CADability
         /// <param name="keepCenter">true: the centers stay fixed and the connected curves are adapted (e.g. the end of a slotted hole),
         /// false: the connected curves stay on their infinite lines or circles and the centers move (e.g. the rounding of a corner)</param>
         /// <returns>The modified path or null, if not possible</returns>
-        public Path ModifyRadius(IEnumerable<int> arcs, double radius, bool keepCenter)
+        public virtual Path ModifyRadius(IEnumerable<int> arcs, double radius, bool keepCenter)
         {
             HashSet<int> toModify = new HashSet<int>(arcs);
             if (toModify.Count == 0 || toModify.Any(i => !isArc[i]) || !(radius > Precision.eps) || double.IsInfinity(radius)) return null;
@@ -511,7 +549,7 @@ namespace CADability
         /// The arcs, which are modified together with the provided arcs by <see cref="ModifyRadius"/>: the opposite arcs of the bends of a band
         /// and the adjoining parts of the same circles. The provided arcs are not contained in the result.
         /// </summary>
-        public int[] GetCoupledArcs(IEnumerable<int> arcs)
+        public virtual int[] GetCoupledArcs(IEnumerable<int> arcs)
         {
             return FindCoupledArcs(new HashSet<int>(arcs)).Keys.ToArray();
         }
@@ -576,18 +614,19 @@ namespace CADability
             public int[] Second { get; internal set; }
             /// <summary>true: <see cref="Second"/> follows the end of the selected curve, false: it precedes its start</summary>
             public bool SecondAtEnd { get; internal set; }
+            internal bool[] NodesAtEnd; // closed paths, which are not planar: these vertices follow the end of the selected line
         }
 
         private int Previous(int i) => (i + count - 1) % count;
 
         /// <summary>Is there a tangential connection without reversal to the following curve?</summary>
-        private bool IsSmooth(int i)
+        internal virtual bool IsSmooth(int i)
         {
             return i < joints.Length && joints[i] == Joint.Tangential && DirectionAt(i, true) * DirectionAt(Next(i), false) > 0;
         }
 
         /// <summary>Is the following curve a part of the same line or circle?</summary>
-        private bool IsContinued(int i)
+        internal virtual bool IsContinued(int i)
         {
             int j = Next(i);
             return i != j && IsSmooth(i) && isArc[i] == isArc[j] && (!isArc[i] || (jointSide[i] == 0 && sweep[i] * sweep[j] > 0));
@@ -708,7 +747,7 @@ namespace CADability
         /// </summary>
         /// <param name="index">Index of the curve</param>
         /// <param name="point">The point, where the curve was selected (may be invalid)</param>
-        public Band GetBand(int index, GeoPoint point)
+        public virtual Band GetBand(int index, GeoPoint point)
         {
             int opposite = FindOpposite(index, point, out double left, out GeoPoint2D onCurve, out GeoPoint2D onOpposite);
             if (opposite < 0) return null;
@@ -795,7 +834,7 @@ namespace CADability
         /// <param name="index">Index of the curve</param>
         /// <param name="point">The point, where the curve was selected (may be invalid)</param>
         /// <returns>The description of the modification or null, if not possible</returns>
-        public Telescope GetTelescope(int index, GeoPoint point)
+        public virtual Telescope GetTelescope(int index, GeoPoint point)
         {
             int opposite = FindOpposite(index, point, out _, out _, out _);
             if (opposite < 0 && closed) return null;
@@ -835,7 +874,7 @@ namespace CADability
         /// <param name="value">The new value for <see cref="Telescope.Value"/>: a length or an angle in radians</param>
         /// <param name="mode">Which part moves</param>
         /// <returns>The modified path or null, if not possible</returns>
-        public Path ModifyTelescope(Telescope telescope, double value, DistanceMode mode = DistanceMode.MoveSecond)
+        public virtual Path ModifyTelescope(Telescope telescope, double value, DistanceMode mode = DistanceMode.MoveSecond)
         {
             if (!(value > 0) || double.IsInfinity(value) || (telescope.IsBend && value > 2 * Math.PI - 1e-6)) return null;
             double difference = value - telescope.Value;
@@ -933,7 +972,7 @@ namespace CADability
         /// <summary>
         /// The angle between a line and the adjacent line at the specified end
         /// </summary>
-        public LineAngle GetLineAngle(int index, bool atEnd)
+        public virtual LineAngle GetLineAngle(int index, bool atEnd)
         {
             if (isArc[index]) return null;
             List<int> segment = GetSegment(index), arcs = new List<int>();
@@ -978,7 +1017,7 @@ namespace CADability
         /// <param name="angle">Created by this object, see <see cref="GetLineAngle(int, GeoPoint)"/></param>
         /// <param name="value">The new angle in radians</param>
         /// <returns>The modified path or null, if not possible</returns>
-        public Path ModifyLineAngle(LineAngle angle, double value)
+        public virtual Path ModifyLineAngle(LineAngle angle, double value)
         {
             if (!(value > 0 && value < 2 * Math.PI)) return null;
             double delta = angle.Side * (value - angle.Value), sin = Math.Sin(delta), cos = Math.Cos(delta);
@@ -1027,7 +1066,7 @@ namespace CADability
         /// <param name="index">The index of the curve, which starts with this vertex, or <see cref="Count"/> for the end point of the last curve</param>
         /// <param name="position">The new position, will be projected into the plane of the path</param>
         /// <returns>The modified path or null, if not possible</returns>
-        public Path MoveVertex(int index, GeoPoint position)
+        public virtual Path MoveVertex(int index, GeoPoint position)
         {
             if (index < 0 || index > count || (closed && count == 1)) return null;
             if (closed) index %= count;
@@ -1150,7 +1189,7 @@ namespace CADability
         #region corners
         // These modifications change the number of curves. The curves are trimmed or extended, new curves are inserted or curves are removed.
 
-        private bool IsCornerJoint(int joint)
+        internal virtual bool IsCornerJoint(int joint)
         {
             GeoVector2D dir1 = DirectionAt(joint, true), dir2 = DirectionAt(Next(joint), false);
             return Math.Abs(Cross(dir1, dir2)) > 1e-3; // neither a tangential connection nor a cusp
@@ -1186,24 +1225,33 @@ namespace CADability
         /// <param name="corners">The corners, see <see cref="GetCorners"/></param>
         /// <param name="radius">The radius of all these arcs</param>
         /// <returns>The modified path or null, if the radius is too large</returns>
-        public Path RoundCorners(IEnumerable<int> corners, double radius)
+        public virtual Path RoundCorners(IEnumerable<int> corners, double radius)
         {
             if (!(radius > Precision.eps) || double.IsInfinity(radius)) return null;
             Trimming trimming = new Trimming(this);
             foreach (int i in corners.Distinct())
             {
                 int j = Next(i);
-                if (!IsCornerJoint(i) || !TryGetFillet(i, j, radius / size, out GeoPoint2D center, out double end, out double start)) return null;
-                trimming.End[i] = end;
-                trimming.Start[j] = start;
-                GeoVector2D toStart = PointAtPosition(i, end, 0.0) - center, toEnd = PointAtPosition(j, start, 0.0) - center;
-                double side = Math.Sign(Cross(DirectionAt(i, true), DirectionAt(j, false)));
-                double startAngle = Math.Atan2(toStart.y, toStart.x);
-                Ellipse arc = Ellipse.Construct();
-                arc.SetArcPlaneCenterRadiusAngles(plane, ToGlobal(center), radius, startAngle, side * PositiveAngle(side * (Math.Atan2(toEnd.y, toEnd.x) - startAngle)));
+                if (!IsCornerJoint(i)) return null;
+                Ellipse arc = MakeFillet(i, j, radius, out trimming.End[i], out trimming.Start[j]);
+                if (arc == null) return null;
                 trimming.Insert(i, arc);
             }
             return trimming.MakePath();
+        }
+
+        /// <summary>
+        /// Creates the rounding of the corner between the curves i and j or returns null, if not possible. See <see cref="TryGetFillet"/>
+        /// </summary>
+        private Ellipse MakeFillet(int i, int j, double radius, out double end, out double start)
+        {
+            if (!TryGetFillet(i, j, radius / size, out GeoPoint2D center, out end, out start)) return null;
+            GeoVector2D toStart = PointAtPosition(i, end, 0.0) - center, toEnd = PointAtPosition(j, start, 0.0) - center;
+            double side = Math.Sign(Cross(DirectionAt(i, true), DirectionAt(j, false)));
+            double startAngle = Math.Atan2(toStart.y, toStart.x);
+            Ellipse arc = Ellipse.Construct();
+            arc.SetArcPlaneCenterRadiusAngles(plane, ToGlobal(center), radius, startAngle, side * PositiveAngle(side * (Math.Atan2(toEnd.y, toEnd.x) - startAngle)));
+            return arc;
         }
 
         /// <summary>
@@ -1213,7 +1261,7 @@ namespace CADability
         /// <param name="distance">The length, by which the curve before the corner is shortened</param>
         /// <param name="secondDistance">The length, by which the curve behind the corner is shortened</param>
         /// <returns>The modified path or null, if the distances are too large</returns>
-        public Path ChamferCorners(IEnumerable<int> corners, double distance, double secondDistance)
+        public virtual Path ChamferCorners(IEnumerable<int> corners, double distance, double secondDistance)
         {
             if (!(distance > Precision.eps && secondDistance > Precision.eps)) return null;
             Trimming trimming = new Trimming(this);
@@ -1259,9 +1307,9 @@ namespace CADability
             for (int i = 0; i < count; i++)
             {
                 if (isArc[i] != isArc[index] || res.Contains(i)) continue;
-                double difference = isArc[i] ? original[3 * i + 2] - original[3 * index + 2] : CurveLength(i) - CurveLength(index);
+                double difference = isArc[i] ? ((Ellipse)path.Curve(i)).MajorRadius - ((Ellipse)path.Curve(index)).MajorRadius : path.Curve(i).Length - path.Curve(index).Length;
                 List<int> segment = GetSegment(i);
-                if (Math.Abs(difference) * size > Precision.eps || !IsRemovable(segment)) continue;
+                if (Math.Abs(difference) > Precision.eps || !IsRemovable(segment)) continue;
                 res.UnionWith(segment);
                 number++;
             }
@@ -1273,7 +1321,7 @@ namespace CADability
             return res.ToArray();
         }
 
-        private bool IsRemovable(IList<int> segment)
+        internal virtual bool IsRemovable(IList<int> segment)
         {
             int first = segment[0], last = segment[segment.Count - 1];
             if (!closed && (first == 0 || last == count - 1)) return false;
@@ -1316,7 +1364,7 @@ namespace CADability
         /// </summary>
         /// <param name="curves">Indices of the curves, see <see cref="GetRemovableCurves"/></param>
         /// <returns>The modified path or null, if not possible</returns>
-        public Path RemoveCurves(IEnumerable<int> curves)
+        public virtual Path RemoveCurves(IEnumerable<int> curves)
         {
             HashSet<int> toRemove = new HashSet<int>(curves);
             if (toRemove.Count == 0 || toRemove.Count >= count) return null;
