@@ -132,11 +132,20 @@ namespace ShapeIt
             if (front == null) return null;
             IGeoObject? owner = ObjectDistanceAction.ModelObject(front, faces);
             if (owner == null) return null;
-            GeoPoint onTriangle = eye + depth * direction;
-            GeoPoint[] ips = front.GetLineIntersection(eye, direction);
-            // close to the outline the beam may hit the triangles, but not the surface
-            GeoPoint touchingPoint = ips.Length > 0 ? ips.MinBy(p => p | onTriangle) : front.Surface.PointAt(front.Surface.PositionOf(onTriangle));
+            GeoPoint touchingPoint = TouchingPoint(front, eye, direction, depth);
             return touchingPoint.IsValid ? new Feature(front, owner, touchingPoint) : null;
+        }
+
+        /// <summary>
+        /// The point where the beam hits the surface of the face
+        /// </summary>
+        /// <param name="depth">Where the beam hits the triangles of the face, see <see cref="IGeoObject.Position"/></param>
+        internal static GeoPoint TouchingPoint(Face face, GeoPoint eye, GeoVector direction, double depth)
+        {
+            GeoPoint onTriangle = eye + depth * direction;
+            GeoPoint[] ips = face.GetLineIntersection(eye, direction);
+            // close to the outline the beam may hit the triangles, but not the surface
+            return ips.Length > 0 ? ips.MinBy(p => p | onTriangle) : face.Surface.PointAt(face.Surface.PositionOf(onTriangle));
         }
 
         /// <summary>
@@ -155,6 +164,16 @@ namespace ShapeIt
                 Add(curve.StartPoint);
                 Add(curve.EndPoint);
             }
+            foreach (GeoPoint p in ClosestPoints(curve, eye, direction)) Add(p);
+            return res;
+        }
+
+        /// <summary>
+        /// The points on the curve with a (local) minimal distance to the beam
+        /// </summary>
+        internal static List<GeoPoint> ClosestPoints(ICurve curve, GeoPoint eye, GeoVector direction)
+        {
+            List<GeoPoint> res = new List<GeoPoint>();
             double Distance(double u) => Geometry.DistPL(curve.PointAt(u), eye, direction);
             const int n = 48;
             int steps = curve is Line ? 1 : n;
@@ -181,7 +200,7 @@ namespace ShapeIt
                         u2 = left + g * (right - left); d2 = Distance(u2);
                     }
                 }
-                Add(curve.PointAt((left + right) / 2));
+                res.Add(curve.PointAt((left + right) / 2));
             }
             return res;
         }

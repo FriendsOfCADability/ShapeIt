@@ -15,6 +15,7 @@ namespace ShapeIt
     /// perpendicular connection between the two features (see <see cref="DistanceCalculator"/>) is displayed as a dimension and its
     /// length may be changed. Then one of the objects or both objects are moved as a whole along this connection. Where the
     /// connection is ambiguous, e.g. for cylindrical faces, the clicked positions determine the side.
+    /// More objects may be added to each of the two objects. They are moved together with it, but don't influence the distance.
     /// </summary>
     public class ObjectDistanceAction : ConstructAction
     {
@@ -53,6 +54,8 @@ namespace ShapeIt
 
         private Feature? first; // the distance is measured from this feature
         private Feature? second; // to this feature
+        private readonly List<IGeoObject> moreFirst = new List<IGeoObject>(); // these objects are moved like the first object
+        private readonly List<IGeoObject> moreSecond = new List<IGeoObject>(); // and these like the second object
         private DistanceResult measured = DistanceResult.Invalid; // the connection from first to second before the movement
         private double distance; // the new distance
         private Mode mode = Mode.Forward;
@@ -60,6 +63,18 @@ namespace ShapeIt
         private readonly Dictionary<IGeoObject, IGeoObject> clones = new Dictionary<IGeoObject, IGeoObject>(); // unmoved copies for the preview
 
         private LengthInput distanceInput = null!;
+        private BRepObjectInput moreFirstInput = null!, moreSecondInput = null!;
+
+        /// <summary>
+        /// Starts the action, optionally with objects which are already selected
+        /// </summary>
+        /// <param name="first">The first feature. If null, the user has to click it</param>
+        /// <param name="moreFirst">Objects which are moved together with the first object</param>
+        public ObjectDistanceAction(Feature? first = null, IEnumerable<IGeoObject>? moreFirst = null)
+        {
+            this.first = first;
+            if (moreFirst != null) this.moreFirst.AddRange(moreFirst.Where(o => o != first?.Owner).Distinct());
+        }
 
         public override string GetID()
         {
@@ -73,6 +88,11 @@ namespace ShapeIt
             BRepObjectInput firstInput = new BRepObjectInput("ObjectDistance.First");
             firstInput.FreeObjects = true;
             firstInput.MouseOverBRepObjectsEvent += OnMouseOverFirst;
+            if (first != null)
+            {   // already known from the selection, but it can still be changed
+                firstInput.SetBRepObject(new object[] { first.Measured }, null!);
+                firstInput.Fixed = true;
+            }
 
             BRepObjectInput secondInput = new BRepObjectInput("ObjectDistance.Second");
             secondInput.FreeObjects = true;
@@ -84,13 +104,69 @@ namespace ShapeIt
             distanceInput.SetLengthEvent += (double length) => { distance = length; Refresh(); return true; };
             distanceInput.ForwardMouseInputTo = new object[] { firstInput, secondInput };
 
+            moreFirstInput = MoreObjectsInput("ObjectDistance.MoreFirst", moreFirst, moreSecond);
+            moreSecondInput = MoreObjectsInput("ObjectDistance.MoreSecond", moreSecond, moreFirst);
+
             MultipleChoiceInput modeInput = new MultipleChoiceInput("ObjectDistance.Mode", "ObjectDistance.Mode.Values", (int)mode);
             modeInput.Optional = true;
             modeInput.SetChoiceEvent += (int val) => { mode = (Mode)val; Refresh(); };
 
-            SetInput(firstInput, secondInput, distanceInput, modeInput);
+            SetInput(firstInput, secondInput, distanceInput, moreFirstInput, moreSecondInput, modeInput);
             base.OnSetAction();
             feedback.Attach(CurrentMouseView);
+            Refresh();
+        }
+
+        /// <summary>
+        /// The input for more objects on one side: a click adds an object or removes it, if it was already added
+        /// </summary>
+        private BRepObjectInput MoreObjectsInput(string resourceId, List<IGeoObject> objects, List<IGeoObject> otherSide)
+        {
+            BRepObjectInput res = new BRepObjectInput(resourceId);
+            res.FreeObjects = true;
+            res.MultipleInput = true;
+            res.Optional = true;
+            res.MouseOverBRepObjectsEvent += (BRepObjectInput sender, object[] bRepObjects, bool up) =>
+            {
+                IGeoObject? found = Candidates(sender).Select(f => f.Owner).FirstOrDefault(o => o != first?.Owner && o != second?.Owner);
+                if (found == null) return false;
+                if (up)
+                {
+                    bool fromOtherSide = otherSide.Contains(found);
+                    Toggle(found, objects, otherSide);
+                    // showing the objects also activates the input, so this one must be the last
+                    if (fromOtherSide) ShowMoreObjects(sender == moreFirstInput ? moreSecondInput : moreFirstInput);
+                    ShowMoreObjects(sender);
+                    Refresh();
+                }
+                return true;
+            };
+            if (objects.Count > 0) res.SetBRepObject(objects.ToArray(), null!);
+            return res;
+        }
+
+        /// <summary>
+        /// Adds the object to <paramref name="objects"/> or removes it, if it is already there. An object can only be moved with one of the two sides.
+        /// </summary>
+        public static void Toggle(IGeoObject toToggle, List<IGeoObject> objects, List<IGeoObject> otherSide)
+        {
+            if (objects.Remove(toToggle)) return;
+            otherSide.Remove(toToggle);
+            objects.Add(toToggle);
+        }
+
+        private void ShowMoreObjects(BRepObjectInput input)
+        {
+            input.SetBRepObject((input == moreFirstInput ? moreFirst : moreSecond).ToArray(), null!);
+        }
+
+        /// <summary>
+        /// This object is now the first or the second object, so it is no longer one of the additional objects
+        /// </summary>
+        private void RemoveFromMoreObjects(IGeoObject owner)
+        {
+            if (moreFirst.Remove(owner)) ShowMoreObjects(moreFirstInput);
+            if (moreSecond.Remove(owner)) ShowMoreObjects(moreSecondInput);
         }
 
         private bool OnMouseOverFirst(BRepObjectInput sender, object[] bRepObjects, bool up)
@@ -99,6 +175,7 @@ namespace ShapeIt
             if (up && found != null)
             {
                 first = found;
+                RemoveFromMoreObjects(found.Owner); // before the feature is shown, which activates its input
                 sender.SetBRepObject(new object[] { found.Measured }, found.Measured);
                 SetMeasured();
             }
@@ -110,7 +187,11 @@ namespace ShapeIt
             if (first == null) return false;
             Feature? found = Candidates(sender).FirstOrDefault(f => Measure(first, f).IsValid);
             second = found; // also as a preview, while the mouse is moving
-            if (up && found != null) sender.SetBRepObject(new object[] { found.Measured }, found.Measured);
+            if (up && found != null)
+            {
+                RemoveFromMoreObjects(found.Owner);
+                sender.SetBRepObject(new object[] { found.Measured }, found.Measured);
+            }
             SetMeasured();
             return found != null;
         }
@@ -188,6 +269,8 @@ namespace ShapeIt
             (GeoVector firstOffset, GeoVector secondOffset) = Offsets(measured, distance, mode);
             if (first != null) ShowFeature(first, firstOffset, feedback.BackFaces);
             if (second != null) ShowFeature(second, secondOffset, feedback.FrontFaces);
+            ShowMoreObjects(moreFirst, firstOffset, feedback.BackFaces);
+            ShowMoreObjects(moreSecond, secondOffset, feedback.FrontFaces);
             if (first != null && second != null && measured.IsValid)
             {
                 FeedbackArrow.ArrowFlags flags = mode == Mode.Forward ? FeedbackArrow.ArrowFlags.secondRed
@@ -215,11 +298,31 @@ namespace ShapeIt
                 }
                 highlighted.Add(display);
             }
-            if (moved)
+            if (moved) AddMovedObject(UnmovedClone(feature.Owner), move, highlighted, feedback.ShadowFaces);
+        }
+
+        /// <summary>
+        /// Highlights the additional objects of one side at their new position, so that it is obvious to which side they belong
+        /// </summary>
+        private void ShowMoreObjects(List<IGeoObject> objects, GeoVector offset, GeoObjectList highlighted)
+        {
+            foreach (IGeoObject geoObject in objects)
             {
-                if (!clones.TryGetValue(feature.Owner, out IGeoObject? original)) clones[feature.Owner] = original = feature.Owner.Clone();
-                AddMovedObject(original, move, highlighted, feedback.ShadowFaces);
+                if (geoObject == first?.Owner || geoObject == second?.Owner) continue; // second may be a preview
+                IGeoObject display = Helper.ThickLines(geoObject);
+                if (offset.Length > Precision.eps)
+                {
+                    display = Helper.ThickLines(UnmovedClone(geoObject).Clone());
+                    display.Modify(ModOp.Translate(offset));
+                }
+                highlighted.Add(display);
             }
+        }
+
+        private IGeoObject UnmovedClone(IGeoObject geoObject)
+        {
+            if (!clones.TryGetValue(geoObject, out IGeoObject? clone)) clones[geoObject] = clone = geoObject.Clone();
+            return clone;
         }
 
         /// <summary>
@@ -274,20 +377,32 @@ namespace ShapeIt
 
         public override void OnDone()
         {
-            if (first != null && second != null && measured.IsValid) Apply(first, second, Offsets(measured, distance, mode), Frame.Project);
+            if (first != null && second != null && measured.IsValid) Apply(first, second, Offsets(measured, distance, mode), Frame.Project, moreFirst, moreSecond);
             base.OnDone();
         }
 
         /// <summary>
         /// Moves the objects as a single undo step
         /// </summary>
-        public static void Apply(Feature first, Feature second, (GeoVector first, GeoVector second) offsets, Project project)
+        /// <param name="moreFirst">Objects which are moved like the first object</param>
+        /// <param name="moreSecond">Objects which are moved like the second object</param>
+        public static void Apply(Feature first, Feature second, (GeoVector first, GeoVector second) offsets, Project project,
+            IEnumerable<IGeoObject>? moreFirst = null, IEnumerable<IGeoObject>? moreSecond = null)
         {
             if (offsets.first.Length <= Precision.eps && offsets.second.Length <= Precision.eps) return;
+            HashSet<IGeoObject> done = new HashSet<IGeoObject>(); // never move an object twice
+            void Move(Feature feature, IEnumerable<IGeoObject>? more, GeoVector offset)
+            {
+                foreach (IGeoObject geoObject in (more ?? new IGeoObject[0]).Prepend(feature.Owner))
+                {
+                    if (geoObject != feature.Owner && (geoObject == first.Owner || geoObject == second.Owner)) continue;
+                    if (done.Add(geoObject) && offset.Length > Precision.eps) geoObject.Modify(ModOp.Translate(offset));
+                }
+            }
             using (project.Undo.UndoFrame)
             {
-                if (offsets.first.Length > Precision.eps) first.Owner.Modify(ModOp.Translate(offsets.first));
-                if (offsets.second.Length > Precision.eps) second.Owner.Modify(ModOp.Translate(offsets.second));
+                Move(first, moreFirst, offsets.first);
+                Move(second, moreSecond, offsets.second);
             }
         }
 

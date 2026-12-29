@@ -803,6 +803,14 @@
 		<label>Distance</label>
 		<info>New distance between the two clicked features</info>
 	</data>
+	<data name="ObjectDistance.MoreFirst">
+		<label>More objects (like first)</label>
+		<info>Click more objects, which are moved together with the first object. Clicking an object again removes it</info>
+	</data>
+	<data name="ObjectDistance.MoreSecond">
+		<label>More objects (like second)</label>
+		<info>Click more objects, which are moved together with the second object. Clicking an object again removes it</info>
+	</data>
 	<data name="ObjectDistance.Mode">
 		<label>Direction</label>
 		<info>Forward: the second object is moved, backward: the first object is moved, symmetric: both objects are moved by half of the change</info>

@@ -176,6 +176,50 @@ namespace CADability.Tests
         }
 
         [TestMethod]
+        public void MoreObjects_AreMovedWithTheirSide()
+        {
+            foreach (Mode mode in new[] { Mode.Forward, Mode.Symmetric, Mode.Backward })
+            {
+                Project project = Project.CreateSimpleProject();
+                Model model = project.GetActiveModel();
+                Solid s1 = Cylinder(0, 0, 1), s2 = Cylinder(10, 0, 2);
+                Point p1 = Point.Construct(), p2 = Point.Construct(), unrelated = Point.Construct();
+                Path path = Path.Construct();
+                path.Set(new ICurve[] { Line.TwoPoints(new GeoPoint(0, 5, 0), new GeoPoint(5, 5, 0)), Line.TwoPoints(new GeoPoint(5, 5, 0), new GeoPoint(5, 9, 0)) });
+                foreach (IGeoObject go in new IGeoObject[] { s1, s2, p1, p2, unrelated, path }) model.Add(go);
+                Feature f1 = new Feature(CylinderFace(s1), s1, new GeoPoint(1, 0, 5)), f2 = new Feature(CylinderFace(s2), s2, new GeoPoint(8, 0, 5));
+                // the owners of the features and objects given twice must not be moved twice
+                ObjectDistanceAction.Apply(f1, f2, ObjectDistanceAction.Offsets(ObjectDistanceAction.Measure(f1, f2), 11.0, mode), project,
+                    new IGeoObject[] { p1, s1, s2 }, new IGeoObject[] { p2, path, p2, s1 });
+                double dx1 = mode == Mode.Forward ? 0.0 : mode == Mode.Symmetric ? -2.0 : -4.0;
+                AssertPoint(new GeoPoint(dx1, 0, 0), p1.Location);
+                Assert.AreEqual(dx1, ((ICylinder)CylinderFace(s1).Surface).Axis.Location.x, tol);
+                AssertPoint(new GeoPoint(dx1 + 4, 0, 0), p2.Location);
+                AssertPoint(new GeoPoint(dx1 + 4, 5, 0), path.StartPoint);
+                Assert.AreEqual(dx1 + 14, ((ICylinder)CylinderFace(s2).Surface).Axis.Location.x, tol);
+                AssertPoint(GeoPoint.Origin, unrelated.Location);
+                project.Undo.UndoLastStep(); // a single step for all objects
+                AssertPoint(GeoPoint.Origin, p1.Location);
+                AssertPoint(GeoPoint.Origin, p2.Location);
+                AssertPoint(new GeoPoint(0, 5, 0), path.StartPoint);
+            }
+        }
+
+        [TestMethod]
+        public void MoreObjects_ClickAddsRemovesAndChangesTheSide()
+        {
+            Point a = Point.Construct(), b = Point.Construct();
+            List<IGeoObject> first = new List<IGeoObject>(), second = new List<IGeoObject>();
+            ObjectDistanceAction.Toggle(a, first, second);
+            ObjectDistanceAction.Toggle(b, first, second);
+            ObjectDistanceAction.Toggle(a, second, first);
+            CollectionAssert.AreEqual(new[] { b }, first);
+            CollectionAssert.AreEqual(new[] { a }, second);
+            ObjectDistanceAction.Toggle(a, second, first);
+            Assert.AreEqual(0, second.Count);
+        }
+
+        [TestMethod]
         public void FeaturesOfTheSameObject_AreRejected()
         {
             Project project = Project.CreateSimpleProject();
@@ -231,15 +275,119 @@ namespace CADability.Tests
         }
 
         /// <summary>
-        /// The features found with the cursor at <paramref name="p"/>, 10 pixels are one unit
+        /// Selects what is under the cursor at <paramref name="p"/>, as the modelling page does
         /// </summary>
-        private static Feature[] Pick(Model model, GeoPoint p, GeoVector direction, GeoVector up)
+        private static GeoObjectList Click(Model model, GeoPoint p, GeoVector direction, GeoVector up, out Projection.PickArea pickArea)
+        {
+            Projection projection = MakeProjection(model, direction, up);
+            CADability.Substitutes.PointF cursor = projection.ProjectF(p);
+            pickArea = projection.GetPickSpace(new CADability.Substitutes.Rectangle((int)cursor.X - 5, (int)cursor.Y - 5, 10, 10));
+            return PickDepthFilter.ObjectsUnderCursor(model, pickArea, new HashSet<Layer>(), false, false);
+        }
+
+        /// <summary>
+        /// The action is started with a selected solid, edge or face: the click which selected it determines the feature
+        /// </summary>
+        [TestMethod]
+        public void SelectedSolid_ClickDeterminesTheFeature()
+        {
+            Model model = new Model();
+            Solid box = Make3D.MakeBox(GeoPoint.Origin, 10 * GeoVector.XAxis, 10 * GeoVector.YAxis, 10 * GeoVector.ZAxis);
+            Solid other = Make3D.MakeBox(new GeoPoint(20, 0, 0), 10 * GeoVector.XAxis, 10 * GeoVector.YAxis, 10 * GeoVector.ZAxis);
+            model.Add(box);
+            model.Add(other);
+            // in the middle of the top face, the other solid is also selected
+            GeoObjectList clicked = Click(model, new GeoPoint(4, 6, 10), -GeoVector.ZAxis, GeoVector.YAxis, out Projection.PickArea pickArea);
+            SelectedFeature selected = SelectedFeature.Find(new IGeoObject[] { box, other }, clicked, pickArea, model);
+            Assert.IsInstanceOfType(selected.Feature!.Measured, typeof(Face));
+            Assert.AreSame(box, selected.Feature.Owner);
+            Assert.AreEqual(10.0, selected.Feature.TouchingPoint.z, tol);
+            Assert.AreEqual(0.0, selected.Feature.TouchingPoint | new GeoPoint(4, 6, 10), 0.2);
+            CollectionAssert.AreEqual(new[] { other }, selected.OtherObjects);
+            // close to an edge: the edge or the face, depending on what is selected
+            clicked = Click(model, new GeoPoint(10, 6, 10), -GeoVector.ZAxis, GeoVector.YAxis, out pickArea);
+            IGeoObject edgeCurve = clicked.Cast<IGeoObject>().First(go => go.Owner is Edge);
+            foreach (IGeoObject go in new[] { box, edgeCurve })
+            {
+                selected = SelectedFeature.Find(new[] { go }, clicked, pickArea, model);
+                Assert.AreSame(edgeCurve.Owner, selected.Feature!.Measured);
+                Assert.AreSame(box, selected.Feature.Owner);
+                Assert.AreEqual(0.0, selected.Feature.TouchingPoint | new GeoPoint(10, 6, 10), 0.2);
+                Assert.AreEqual(0, selected.OtherObjects.Length);
+            }
+            Face face = clicked.OfType<Face>().First();
+            Assert.AreSame(face, SelectedFeature.Find(new[] { face }, clicked, pickArea, model).Feature!.Measured);
+        }
+
+        [TestMethod]
+        public void SelectedPath_ClickedSegmentIsTheFeature()
+        {
+            Path path = Path.Construct();
+            path.Set(new ICurve[] { Line.TwoPoints(GeoPoint.Origin, new GeoPoint(10, 0, 0)), Line.TwoPoints(new GeoPoint(10, 0, 0), new GeoPoint(10, 10, 0)) });
+            Model model = new Model();
+            model.Add(path);
+            GeoObjectList clicked = Click(model, new GeoPoint(10, 5, 0), -GeoVector.ZAxis, GeoVector.YAxis, out Projection.PickArea pickArea);
+            Feature feature = SelectedFeature.Find(new[] { path }, clicked, pickArea, model).Feature;
+            Assert.IsNotNull(feature);
+            Assert.AreSame(path, feature.Owner);
+            AssertPoint(new GeoPoint(10, 0, 0), ((Line)feature.Measured).StartPoint);
+            Assert.AreEqual(5.0, feature.TouchingPoint.y, 0.2);
+        }
+
+        /// <summary>
+        /// The front and the back side of the circle have the same position on the screen
+        /// </summary>
+        [TestMethod]
+        public void SelectedCircle_FrontIsTouched()
+        {
+            Model model = new Model();
+            Ellipse circle = Circle(GeoPoint.Origin, GeoVector.ZAxis, 8);
+            model.Add(circle);
+            GeoObjectList clicked = Click(model, new GeoPoint(3, 0, 0), GeoVector.YAxis, GeoVector.ZAxis, out Projection.PickArea pickArea);
+            Feature feature = SelectedFeature.Find(new[] { circle }, clicked, pickArea, model).Feature;
+            Assert.IsNotNull(feature);
+            Assert.AreEqual(-Math.Sqrt(64 - 9), feature.TouchingPoint.y, 0.1);
+        }
+
+        /// <summary>
+        /// Selected by a rectangle: only unambiguous objects can be used as the first feature, the others are moved together with the clicked one
+        /// </summary>
+        [TestMethod]
+        public void SelectedWithoutClick()
+        {
+            Model model = new Model();
+            Solid cylinder = Cylinder(0, 0, 1);
+            Line line = Line.TwoPoints(new GeoPoint(5, 0, 0), new GeoPoint(5, 10, 0));
+            model.Add(cylinder);
+            model.Add(line);
+            IGeoObject[] none = new IGeoObject[0];
+            SelectedFeature selected = SelectedFeature.Find(new[] { cylinder }, none, null, model);
+            Assert.IsNull(selected.Feature);
+            CollectionAssert.AreEqual(new[] { cylinder }, selected.OtherObjects);
+            selected = SelectedFeature.Find(new[] { line }, none, null, model);
+            Assert.AreSame(line, selected.Feature!.Measured);
+            Assert.AreEqual(0, selected.OtherObjects.Length);
+            selected = SelectedFeature.Find(none, none, null, model); // nothing is selected
+            Assert.IsNull(selected.Feature);
+            Assert.AreEqual(0, selected.OtherObjects.Length);
+        }
+
+        private static Projection MakeProjection(Model model, GeoVector direction, GeoVector up)
         {
             Projection projection = new Projection(direction, up);
             projection.SetPlacement(new CADability.Substitutes.Rectangle(0, 0, 1000, 1000), new BoundingRect(-50, -50, 50, 50));
             // the view sets the model extent to the projection, which determines the depth range of the pick area
             typeof(Projection).GetMethod("SetExtent", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(projection, new object[] { model.Extent });
             projection.GetPickSpace(new CADability.Substitutes.Rectangle(0, 0, 1, 1)); // initializes the projection
+            return projection;
+        }
+
+        /// <summary>
+        /// The features found with the cursor at <paramref name="p"/>, 10 pixels are one unit
+        /// </summary>
+        private static Feature[] Pick(Model model, GeoPoint p, GeoVector direction, GeoVector up)
+        {
+            Projection projection = MakeProjection(model, direction, up);
             CADability.Substitutes.PointF cursor = projection.ProjectF(p);
             return VisibleFeatures.UnderCursor(model, projection, cursor.X, cursor.Y, 5, new HashSet<Layer>()).ToArray();
         }

@@ -903,6 +903,14 @@
 		<label>Abstand</label>
 		<info>Neuer Abstand zwischen den beiden angeklickten Stellen</info>
 	</data>
+	<data name="ObjectDistance.MoreFirst">
+		<label>Weitere Objekte (wie erstes)</label>
+		<info>Weitere Objekte anklicken, die zusammen mit dem ersten Objekt verschoben werden. Erneutes Anklicken entfernt das Objekt wieder</info>
+	</data>
+	<data name="ObjectDistance.MoreSecond">
+		<label>Weitere Objekte (wie zweites)</label>
+		<info>Weitere Objekte anklicken, die zusammen mit dem zweiten Objekt verschoben werden. Erneutes Anklicken entfernt das Objekt wieder</info>
+	</data>
 	<data name="ObjectDistance.Mode">
 		<label>Richtung</label>
 		<info>Vorwärts: das zweite Objekt wird verschoben, rückwärts: das erste Objekt wird verschoben, symmetrisch: beide Objekte werden je zur Hälfte verschoben</info>

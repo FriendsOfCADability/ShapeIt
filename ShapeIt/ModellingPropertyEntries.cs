@@ -4445,9 +4445,13 @@ namespace ShapeIt
                         Clear();
                     }
                     return true;
-                case "MenuId.Object.Distance": // the objects are selected in the action
-                    Clear();
-                    Frame.SetAction(new ObjectDistanceAction());
+                case "MenuId.Object.Distance":
+                    {   // the selected object is the first object, everything else is selected in the action
+                        SelectedFeature selected = SelectedFeature.Find(ResolveTargets().Copy, lastClickObjects.Where(currentlySelected.Contains),
+                            lastClickPickArea, cadFrame.ActiveView.Model);
+                        Clear();
+                        Frame.SetAction(new ObjectDistanceAction(selected.Feature, selected.OtherObjects));
+                    }
                     return true;
                 case "MenuId.Object.Rotate":
                     {
