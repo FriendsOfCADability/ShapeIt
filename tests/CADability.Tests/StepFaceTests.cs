@@ -1,5 +1,6 @@
 using CADability.GeoObject;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using IOPath = System.IO.Path;
 
 namespace CADability.Tests
@@ -72,6 +73,87 @@ namespace CADability.Tests
                 GeoPoint p = face.Surface.PointAt(uv);
                 Assert.AreEqual(1.0, face.Surface.GetNormal(uv).Normalized * (p - GeoPoint.Origin).Normalized, 1e-6, "the normal points outward");
             }
+        }
+
+        /// <summary>
+        /// The faces of a shell are created in parallel. Adjacent faces share curves, vertices and edges. This provoked several race
+        /// conditions: a corrupted parameter dictionary, two vertices with the same number ("error in splitting loops"), and a
+        /// consistency check while another thread connected the adjacent face. The order of the faces depended on the timing.
+        /// </summary>
+        [TestMethod]
+        public void parallel_import_is_complete_and_in_the_order_of_the_file()
+        {
+            const int count = 24;
+            string manySpheres = IOPath.Combine(IOPath.GetTempPath(), "many_hemispheres_" + Guid.NewGuid().ToString("N") + ".stp");
+            WriteManyHemispheres(manySpheres, count);
+            // the settings are loaded from the settings file of the user, who may have switched off the parallel import
+            bool parallel = Settings.GlobalSettings.GetBoolValue("StepImport.Parallel", true);
+            bool neverSave = SettingsGlobalFileName.neverSaveGlobalSettings;
+            SettingsGlobalFileName.neverSaveGlobalSettings = true;
+            Settings.GlobalSettings.SetValue("StepImport.Parallel", true);
+            try
+            {
+                int[] expected = Enumerable.Range(1, count).Select(i => 1000 * i + 34).Concat(Enumerable.Range(1, count).Select(i => 1000 * i + 44)).ToArray();
+                for (int run = 0; run < 5; run++) CheckFaces(manySpheres, expected, $"many hemispheres, run {run}");
+                for (int run = 0; run < 100; run++) CheckFaces(StepFile("sphere_two_hemispheres.stp"), new[] { 34, 44 }, $"two hemispheres, run {run}");
+            }
+            finally
+            {
+                Settings.GlobalSettings.SetValue("StepImport.Parallel", parallel);
+                SettingsGlobalFileName.neverSaveGlobalSettings = neverSave;
+                File.Delete(manySpheres);
+            }
+        }
+
+        /// <summary>
+        /// Imports the file, which must contain a single closed solid with faces from the STEP items <paramref name="expected"/> in this order.
+        /// </summary>
+        private static void CheckFaces(string file, int[] expected, string message)
+        {
+            ImportStep import = new ImportStep();
+            GeoObjectList imported = import.Read(file);
+            Assert.AreEqual(0, import.Problems.Count, message + ", import problems: " + string.Join("; ", import.Problems.Select(p => $"#{p.Key} {p.Value}")));
+            Shell shell = imported.OfType<Solid>().Single().Shells[0];
+            Assert.AreEqual(0, shell.OpenEdgesExceptPoles.Length, message + ", closed");
+            // a hemisphere may be split into two faces
+            int[] items = shell.Faces.Select(f => ((CADability.UserInterface.IntegerProperty)f.UserData["StepImport.ItemNumber"]).IntegerValue).Distinct().ToArray();
+            CollectionAssert.AreEqual(expected, items, message + ", the faces in the order of the file");
+        }
+
+        /// <summary>
+        /// Vertex.Equals compares the number of the vertex, so the numbers must be unique, also for vertices created on different threads.
+        /// </summary>
+        [TestMethod]
+        public void vertices_created_in_parallel_are_different()
+        {
+            Vertex[] vertices = new Vertex[1000000];
+            Parallel.For(0, vertices.Length, i => vertices[i] = new Vertex(GeoPoint.Origin));
+            Assert.AreEqual(vertices.Length, vertices.Select(v => v.GetHashCode()).Distinct().Count());
+        }
+
+        /// <summary>
+        /// Writes copies of the sphere in sphere_two_hemispheres.stp (the items #1 to #44) with the item numbers shifted by 1000,
+        /// 2000, ... and moved along the x-axis. All hemispheres are in the same closed shell, first the first halves of all spheres,
+        /// then the second halves, so that different threads work on the two halves of a sphere at the same time.
+        /// </summary>
+        private static void WriteManyHemispheres(string file, int count)
+        {
+            List<string> result = new List<string>();
+            List<string> lines = File.ReadAllLines(StepFile("sphere_two_hemispheres.stp")).ToList();
+            int shell = lines.FindIndex(l => l.StartsWith("#50="));
+            int first = lines.FindIndex(l => l.StartsWith("#1="));
+            result.AddRange(lines.Take(first));
+            for (int i = 1; i <= count; i++)
+            {
+                foreach (string line in lines.Skip(first).Take(shell - first))
+                {
+                    string copy = Regex.Replace(line, @"#(\d+)", m => "#" + (1000 * i + int.Parse(m.Groups[1].Value)));
+                    result.Add(copy.Replace("CARTESIAN_POINT('',(0.,", $"CARTESIAN_POINT('',({30 * i}.,"));
+                }
+            }
+            string faces = string.Join(",", new[] { 34, 44 }.SelectMany(face => Enumerable.Range(1, count).Select(i => "#" + (1000 * i + face))));
+            result.AddRange(lines.Skip(shell).Select(l => l.Replace("(#34,#44)", "(" + faces + ")").Replace(",#4)", ",#1004)")));
+            File.WriteAllLines(file, result);
         }
     }
 }

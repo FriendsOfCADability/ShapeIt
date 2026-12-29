@@ -18,6 +18,8 @@ namespace CADability
         private GeoPoint position;
         private HashSet<Edge> edges;
         Dictionary<Face, GeoPoint2D> uvposition; // a cache of already calculated uv positions on faces
+        // Only increment with Interlocked: vertices are also created on other threads (e.g. the parallel STEP import) and
+        // Equals compares the hashCode, so two vertices with the same number would be regarded as the same vertex.
         internal static int hashCodeCounter = 0;
         private int hashCode;
         private Edge[] deserializedEdges; // we need this, because we cannot serialize/deserialize HashSet<Edge>
@@ -26,7 +28,7 @@ namespace CADability
             this.position = position;
             edges = new HashSet<Edge>();
             uvposition = new Dictionary<Face, GeoPoint2D>();
-            hashCode = hashCodeCounter++;
+            hashCode = System.Threading.Interlocked.Increment(ref hashCodeCounter) - 1;
             DebugBreak.OnVertexCreated(hashCode); // breaks if this hashCode was requested, e.g. via command line "-v:3435"
         }
         internal void AddEdge(Edge edge)
@@ -380,7 +382,7 @@ namespace CADability
         {
             edges = new HashSet<Edge>();
             uvposition = new Dictionary<Face, GeoPoint2D>();
-            hashCode = hashCodeCounter++;
+            hashCode = System.Threading.Interlocked.Increment(ref hashCodeCounter) - 1;
             DebugBreak.OnVertexCreated(hashCode);
         }
         public void GetObjectData(IJsonWriteData data)
@@ -426,7 +428,7 @@ namespace CADability
             position = (GeoPoint)info.GetValue("Position", typeof(GeoPoint));
             deserializedEdges = (Edge[])info.GetValue("Edges", typeof(Edge[]));
             uvposition = new Dictionary<Face, GeoPoint2D>();
-            hashCode = hashCodeCounter++;
+            hashCode = System.Threading.Interlocked.Increment(ref hashCodeCounter) - 1;
             DebugBreak.OnVertexCreated(hashCode);
         }
 

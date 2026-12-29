@@ -821,7 +821,7 @@ namespace CADability
         }
         internal Edge()
         {
-            hashCode = hashCodeCounter++; //
+            hashCode = System.Threading.Interlocked.Increment(ref hashCodeCounter) - 1; // edges are also created on other threads
             DebugBreak.OnEdgeCreated(hashCode); // breaks if this hashCode was requested, e.g. via command line "-e:29196"
         }
         /// <summary>

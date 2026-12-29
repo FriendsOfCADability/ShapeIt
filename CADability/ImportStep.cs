@@ -690,6 +690,15 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 			};
 			public ItemType type;
 			public object val;
+			/// <summary>
+			/// Set as the last step of <see cref="CreateEntityCore"/>. Only then <see cref="val"/> may be used without locking the
+			/// item: during the creation it also holds intermediate results (e.g. null or an object, which is not yet scaled).
+			/// </summary>
+			public volatile bool created;
+			/// <summary>
+			/// The named parameters. They are read by several threads without a lock, so they must not be changed while entities
+			/// are created in parallel.
+			/// </summary>
 			public Dictionary<string, Item> parameter;
 			public int definingIndex;
 #if DEBUG
@@ -1245,6 +1254,26 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 			Item.Init();
 		}
 
+		/// <summary>
+		/// Adds the start and end vertex of an edge to the curve of the edge as the parameters "_startpoint" and "_endpoint".
+		/// They are used to decide whether the 3d or the 2d representation of a surface curve is better. Several edges may share
+		/// a curve, then the first edge in the file counts. This must be done before the entities are created in parallel,
+		/// because changing the parameters of an item while other threads read them corrupts the dictionary.
+		/// </summary>
+		private void SetCurveEndpoints()
+		{
+			foreach (Item item in definitions)
+			{
+				if (item == null || item.type != Item.ItemType.edgeCurve || item.parameter == null) continue;
+				if (!item.parameter.TryGetValue("edge_geometry", out Item curve) || curve?.parameter == null) continue;
+				if (!curve.parameter.ContainsKey("master_representation") || curve.parameter.ContainsKey("_startpoint")) continue;
+				if (!item.parameter.TryGetValue("edge_start", out Item start) || !item.parameter.TryGetValue("edge_end", out Item end)
+					|| !item.parameter.TryGetValue("same_sense", out Item sameSense)) continue;
+				curve.parameter["_startpoint"] = sameSense.bval ? start : end;
+				curve.parameter["_endpoint"] = sameSense.bval ? end : start;
+			}
+		}
+
 		private void MakeRelations(List<int> cdsr)
 		{
 			// product_definition: 
@@ -1407,6 +1436,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 					// *shapeRepresentation* muss sich das Objekt merken, denn contextDependentShapeRepresentation(5490)->representationRelationship(5489)->shapeRepresentation(5473)
 					// ist das Einfügen selbst. Das sind die wichtigen roots: shapeDefinitionRepresentation, contextDependentShapeRepresentation, shapeRepresentationRelationship
 #endif
+					SetCurveEndpoints();
 					// 1. the geometry of the shapes of all products (see RepresentationsOf), created in parallel
 					List<Item> shapeItems = ShapeItems();
 					if (Settings.GlobalSettings.GetBoolValue("StepImport.Parallel", true))
@@ -2335,7 +2365,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 		{
 			if (item == null) return null;
 			if (item.type == Item.ItemType.index) item = definitions[(int)item.val];
-			if (!(item.val is List<Item>)) return item.val; // already created, maybe null
+			if (item.created) return item.val; // maybe null
 			if (contextOfItem != null && contextOfItem.TryGetValue(item, out context units) && units != currentContext.Value)
 			{
 				context outer = currentContext.Value;
@@ -2367,14 +2397,14 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 
 			}
 #endif
-			if (!(item.val is List<Item>)) return item.val; // already created, maybe null
+			if (item.created) return item.val; // maybe null
 			if (defind >= 0) item.definingIndex = defind;
 			lock (item) // no problem is not parallel
 			{
 #if DEBUG
 				lock (definitionStack) definitionStack.Push(item.definingIndex);
 #endif
-				if (!(item.val is List<Item>)) return item.val; // already created, maybe null
+				if (item.created || !(item.val is List<Item>)) return item.val; // already created, maybe null
 				if (item.type == Item.ItemType.advancedFace || item.type == Item.ItemType.faceSurface || item.type == Item.ItemType.curveBoundedSurface) CreatingFace();
 				switch (item.type)
 				{
@@ -2384,15 +2414,13 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 							GeoObjectList gl = new GeoObjectList();
 							if (Settings.GlobalSettings.GetBoolValue("StepImport.Parallel", true))
 							{
-								Parallel.For(0, lst.Count, i =>
+								object[] created = new object[lst.Count]; // keeps the order of the file, independent of the timing
+								Parallel.For(0, lst.Count, i => created[i] = CreateEntitySafe(lst[i]));
+								foreach (object o in created)
 								{
-									object o = CreateEntitySafe(lst[i]);
-									lock (gl)
-									{
-										if (o is IGeoObject) gl.Add(o as IGeoObject);
-										else if (o is IGeoObject[]) gl.AddRange(o as IGeoObject[]);
-									}
-								});
+									if (o is IGeoObject) gl.Add(o as IGeoObject);
+									else if (o is IGeoObject[]) gl.AddRange(o as IGeoObject[]);
+								}
 							}
 							else
 							{
@@ -2613,10 +2641,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 						break;
 					case Item.ItemType.manifoldSolidBrep: // name, outer
 						{
-							if (!(item.parameter["outer"].val is IGeoObject) && !(item.parameter["outer"].val is GeoObjectList))
-							{
-								CreateEntity(item.parameter["outer"]);
-							}
+							CreateEntity(item.parameter["outer"]);
 							if (item.parameter["outer"].val is Solid sld) sld.Name = item.parameter["name"].sval;
 							if (item.parameter["outer"].val is Shell shl) shl.Name = item.parameter["name"].sval;
 							item.val = item.parameter["outer"].val;
@@ -2675,15 +2700,13 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 							List<Face> faces = new List<Face>();
 							if (Settings.GlobalSettings.GetBoolValue("StepImport.Parallel", true))
 							{
-								Parallel.For(0, lst.Count, i =>
+								object[] created = new object[lst.Count]; // keeps the order of the file, independent of the timing
+								Parallel.For(0, lst.Count, i => created[i] = CreateEntity(lst[i]));
+								foreach (object o in created)
 								{
-									object o = CreateEntity(lst[i]);
-									lock (faces)
-									{
-										if (o is Face) faces.Add(o as Face);
-										if (o is Face[]) faces.AddRange(o as Face[]);
-									}
-								});
+									if (o is Face) faces.Add(o as Face);
+									if (o is Face[]) faces.AddRange(o as Face[]);
+								}
 							}
 							else
 							{
@@ -2790,15 +2813,13 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 							List<Face> faces = new List<Face>();
 							if (Settings.GlobalSettings.GetBoolValue("StepImport.Parallel", true))
 							{
-								Parallel.For(0, lst.Count, i =>
+								object[] created = new object[lst.Count]; // keeps the order of the file, independent of the timing
+								Parallel.For(0, lst.Count, i => created[i] = CreateEntity(lst[i]));
+								foreach (object o in created)
 								{
-									object o = CreateEntity(lst[i]);
-									lock (faces)
-									{
-										if (o is Face) faces.Add(o as Face);
-										if (o is Face[]) faces.AddRange(o as Face[]);
-									}
-								});
+									if (o is Face) faces.Add(o as Face);
+									if (o is Face[]) faces.AddRange(o as Face[]);
+								}
 							}
 							else
 							{
@@ -2833,10 +2854,12 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 							try
 							{
 								double precision = Precision.eps;
+								bool consistent = true;
 								if (context != null && context.uncertainty > 0.0) precision = context.uncertainty;
 								if (surface != null && bounds.Count > 0)
 								{
-									item.val = Face.MakeFacesFromStepAdvancedFace(surface, bounds, item.parameter["implicit_outer"].bval, precision);
+									// clone the surface, because several faces may use it, see advancedFace
+									item.val = Face.MakeFacesFromStepAdvancedFace(surface.Clone(), bounds, item.parameter["implicit_outer"].bval, precision, out consistent);
 								}
 								else item.val = null;
 								if (item.val is Face[] && (item.val as Face[]).Length > 0)
@@ -2850,7 +2873,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 										{
 											//System.Diagnostics.Trace.WriteLine("hashCount, memory: " + (item.val as Face[])[i].GetHashCode().ToString() + ", " + System.GC.GetTotalMemory(true).ToString());
 										}
-										if (!(item.val as Face[])[i].CheckConsistency())
+										if (!consistent) // checked while the edges were locked
 										{
 											System.Diagnostics.Trace.WriteLine("invalid Face: " + item.definingIndex.ToString());
 											importProblems[item.definingIndex] = "inconsistent face";
@@ -2861,7 +2884,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 										}
 										++faceCount;
 #else
-                                        if (!(item.val as Face[])[i].CheckConsistency())
+                                        if (!consistent) // checked while the edges were locked
                                         {
                                             importProblems[item.definingIndex] = "inconsistent face";
                                         }
@@ -2907,6 +2930,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 							try
 							{
 								double precision = Precision.eps;
+								bool consistent = true;
 								if (context != null && context.uncertainty > 0.0 && context.uncertainty < precision) precision = context.uncertainty;
 								if (surface != null && bounds.Count > 0)
 								{
@@ -2914,7 +2938,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 									stopWatch.Start();
 									// we need to clone th surface here, because the same surface might be used by two independent faces
 									// and MakeFacesFromStepAdvancedFace may modify the surface (e.g. rotate a cylinder around its axis to better fit the 2d curves)
-									item.val = Face.MakeFacesFromStepAdvancedFace(surface.Clone(), bounds, item.parameter["same_sense"].bval, precision);
+									item.val = Face.MakeFacesFromStepAdvancedFace(surface.Clone(), bounds, item.parameter["same_sense"].bval, precision, out consistent);
 									stopWatch.Stop();
 									if (stopWatch.ElapsedMilliseconds > elapsedMs)
 									{
@@ -2949,7 +2973,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 										{
 											//System.Diagnostics.Trace.WriteLine("hashCount, memory: " + (item.val as Face[])[i].GetHashCode().ToString() + ", " + System.GC.GetTotalMemory(true).ToString());
 										}
-										if (!(item.val as Face[])[i].CheckConsistency())
+										if (!consistent) // checked while the edges were locked
 										{
 											System.Diagnostics.Trace.WriteLine("invalid Face: " + item.definingIndex.ToString());
 											importProblems[item.definingIndex] = "inconsistent face";
@@ -2964,7 +2988,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 										//    if (edg.SecondaryFace != null && edg.SecondaryFace != (item.val as Face[])[i]) edg.SecondaryFace.CheckConsistency();
 										//}
 #else
-                                        if (!(item.val as Face[])[i].CheckConsistency())
+                                        if (!consistent) // checked while the edges were locked
                                         {
                                             importProblems[item.definingIndex] = "inconsistent face";
                                         }
@@ -2977,7 +3001,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 									System.Diagnostics.Trace.WriteLine("Face not imported: " + item.definingIndex.ToString());
 #endif
 									importProblems[item.definingIndex] = "face not imported";
-									notImportedFaces.Add(item);
+									lock (notImportedFaces) notImportedFaces.Add(item);
 									item.val = bounds; // save the bounds, maybe we can reconstruct the face later
 								}
 							}
@@ -2994,7 +3018,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 								if (ex == null) importProblems[item.definingIndex] = "exception on face import: null";
 								else
 									importProblems[item.definingIndex] = "exception on face import: " + ex.Message;
-								notImportedFaces.Add(item);
+								lock (notImportedFaces) notImportedFaces.Add(item);
 							}
 						}
 						break;
@@ -3413,17 +3437,6 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 							Vertex v1 = CreateEntity(item.parameter["edge_start"]) as Vertex;
 							Vertex v2 = CreateEntity(item.parameter["edge_end"]) as Vertex;
 							bool sameSense = item.parameter["same_sense"].bval;
-							// before creating the curve, we add the startpoint and endpoint of that curve to the item, so we can decide, whether to use the 3d or 2d representation
-							if (sameSense)
-							{
-								item.parameter["edge_geometry"].parameter["_startpoint"] = item.parameter["edge_start"];
-								item.parameter["edge_geometry"].parameter["_endpoint"] = item.parameter["edge_end"];
-							}
-							else
-							{
-								item.parameter["edge_geometry"].parameter["_startpoint"] = item.parameter["edge_end"];
-								item.parameter["edge_geometry"].parameter["_endpoint"] = item.parameter["edge_start"];
-							}
 							ICurve crv = CreateEntity(item.parameter["edge_geometry"]) as ICurve;
 							if (v1 != null && v2 != null && crv != null)
 							{
@@ -4208,13 +4221,16 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 							if (item.parameter.TryGetValue("_startpoint", out Item startPoint) && item.parameter.TryGetValue("_endpoint", out Item endPoint) && item.parameter["master_representation"].sval != "CURVE_3D")
 							{   // the curve was created as a PCURVE on the surface, but maybe the 3d curve would have been better
 								// In some cases the step data suggest to use the 2d (PCURVE) representation, but the 3d representation is actually better. Then we choose to use the 3d representation.
-								// _startpoint and _enpoint parameters have been added to the item in the edgeCurve creation.
+								// _startpoint and _endpoint parameters have been added to the item in SetCurveEndpoints.
 								// maybe there is a bug with the conical surface 2d system, in v direction
 								ICurve c3d = CreateEntity(item.parameter["curve_3d"]) as ICurve;
-								if (c3d != null && c3d != item.val)
+								// the vertices belong to the first edge on this curve, which is not necessarily the edge being created
+								Vertex startVertex = CreateEntity(startPoint) as Vertex;
+								Vertex endVertex = CreateEntity(endPoint) as Vertex;
+								if (c3d != null && c3d != item.val && startVertex != null && endVertex != null)
 								{
-									GeoPoint sp = (startPoint.val as Vertex).Position;
-									GeoPoint ep = (endPoint.val as Vertex).Position;
+									GeoPoint sp = startVertex.Position;
+									GeoPoint ep = endVertex.Position;
 									double dist3d = (c3d.StartPoint | sp) + (c3d.EndPoint | ep);
 									if (c3d.IsClosed) dist3d = c3d.DistanceTo(sp) + c3d.DistanceTo(ep); // e.g. a circle on a conical surface
 									double distPCurve = ((item.val as ICurve).StartPoint | sp) + ((item.val as ICurve).EndPoint | ep);
@@ -4600,6 +4616,7 @@ VERTEX_POINT: C:\Zeichnungen\STEP\Ligna - Staab - Halle 1.stp (85207)
 				lock (definitionStack) definitionStack.Pop();
 #endif
 				if (IsScaledToMillimetres(item.type)) ScaleToMillimetres(item.val, context.factor);
+				item.created = true;
 				return item.val; // has now been created
 			} // end lock
 		}

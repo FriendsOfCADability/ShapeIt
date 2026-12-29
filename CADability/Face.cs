@@ -234,7 +234,7 @@ namespace CADability.GeoObject
         {
             lockTriangulationRecalc = new object();
             lockTriangulationData = new object();
-            hashCode = hashCodeCounter++;
+            hashCode = System.Threading.Interlocked.Increment(ref hashCodeCounter) - 1;
             extent = BoundingBox.EmptyBoundingBox;
             if (Constructed != null) Constructed(this);
             DebugBreak.OnFaceCreated(hashCode); // breaks if this hashCode was requested, e.g. via command line "-f:47"
@@ -248,13 +248,6 @@ namespace CADability.GeoObject
             return hashCode;
         }
 
-        /// <summary>
-        /// Make a face (or maybe multiple faces in case of periodic surfaces) from the definition in a step file
-        /// </summary>
-        /// <param name="surface">the surface as defined in the step file</param>
-        /// <param name="loops">the loops of 3d edges, both outlines and holes, for this face</param>
-        /// <param name="sameSense">orientation of the surface so that the normal points outward</param>
-        /// <returns></returns>
         /// <summary>
         /// The sphere <paramref name="original"/> with the axis <paramref name="axdir"/>, used to keep the poles away from the
         /// bounds of a face. The orientation (outward or inward normals) depends on the handedness of the axes, it must be the
@@ -288,10 +281,20 @@ namespace CADability.GeoObject
             }
             return true;
         }
-        internal static Face[] MakeFacesFromStepAdvancedFace(ISurface surface, List<List<StepEdgeDescriptor>> loops, bool sameSense, double precision)
+        /// <summary>
+        /// Make a face (or maybe multiple faces in case of periodic surfaces) from the definition in a step file. May be called on
+        /// several threads for faces, which have common edges or vertices: these are locked here.
+        /// </summary>
+        /// <param name="surface">the surface as defined in the step file, may be modified</param>
+        /// <param name="loops">the loops of 3d edges, both outlines and holes, for this face</param>
+        /// <param name="sameSense">orientation of the surface so that the normal points outward</param>
+        /// <param name="precision">precision of the step file</param>
+        /// <param name="consistent">false, if one of the faces is not consistent, see <see cref="CheckConsistency"/>. This must be checked
+        /// here, while the edges are locked: another thread may be about to connect the same edges with the adjacent face.</param>
+        internal static Face[] MakeFacesFromStepAdvancedFace(ISurface surface, List<List<StepEdgeDescriptor>> loops, bool sameSense, double precision, out bool consistent)
         {
             List<object> toLock = new List<object>();
-            if (Settings.GlobalSettings.GetBoolValue("StepImport.Parallel", false))
+            if (Settings.GlobalSettings.GetBoolValue("StepImport.Parallel", true)) // the same default as in ImportStep
             {
                 List<StepEdgeDescriptor> allEdgeDescriptors = new List<StepEdgeDescriptor>();
                 {
@@ -310,9 +313,29 @@ namespace CADability.GeoObject
                     {
                         toLock.Add(allEdgeDescriptors[i].locker);
                     }
+                    // the vertices are also used by faces, which have no edge in common with this face, and may be merged here (see
+                    // Vertex.MergeWith), which changes all their edges. Always locked after the edges and sorted, so no deadlock is possible.
+                    SortedSet<Vertex> allVerticesToLock = new SortedSet<Vertex>();
+                    foreach (StepEdgeDescriptor sed in allEdgeDescriptors)
+                    {
+                        if (sed.vertex1 != null) allVerticesToLock.Add(sed.vertex1);
+                        if (sed.vertex2 != null) allVerticesToLock.Add(sed.vertex2);
+                    }
+                    toLock.AddRange(allVerticesToLock);
                 }
             }
             using (ParallelHelper.LockMultipleObjects(toLock.ToArray())) // toLock is empty in case of not parallel
+            {
+                Face[] res = MakeFacesFromStepAdvancedFace(surface, loops, sameSense, precision);
+                consistent = res == null || res.All(face => face.CheckConsistency());
+                return res;
+            }
+        }
+        /// <summary>
+        /// Does the work for the method above, which must have locked the edges and vertices of the <paramref name="loops"/>
+        /// </summary>
+        private static Face[] MakeFacesFromStepAdvancedFace(ISurface surface, List<List<StepEdgeDescriptor>> loops, bool sameSense, double precision)
+        {
             {
 #if DEBUG
                 DebuggerContainer dcLoops = new DebuggerContainer();
@@ -8726,7 +8749,7 @@ namespace CADability.GeoObject
             {
                 orientedOutward = true;
             }
-            hashCode = hashCodeCounter++;
+            hashCode = System.Threading.Interlocked.Increment(ref hashCodeCounter) - 1;
             DebugBreak.OnFaceCreated(hashCode);
             extent = BoundingBox.EmptyBoundingBox;
             lockTriangulationRecalc = new object();
